@@ -45,6 +45,7 @@ function uploadView(upload: Upload) {
     uploadId: upload.id,
     status: upload.status,
     message: upload.message,
+    ...(upload.status === "stored" && upload.complete === false ? { tip: FULL_SCAN_TIP } : {}),
     market: upload.marketSlug,
     createdAt: upload.createdAt.toISOString(),
     linkExpiresAt: upload.status === "waiting" ? (upload.linkExpiresAt?.toISOString() ?? null) : null,

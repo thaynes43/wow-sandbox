@@ -53,7 +53,7 @@ export function UploadSummary({ upload }: { upload: UploadView }) {
   return (
     <section aria-label="Result" className="rounded-lg border border-line bg-surface p-4">
       <h2 className={`text-base font-medium ${good(upload.status) ? "" : "text-danger"}`}>{uploadLabel(upload)}</h2>
-      {upload.message ? <p className="mt-1 text-sm text-fg-2">{upload.message}</p> : null}
+      {upload.message && upload.status !== "duplicate" ? <p className="mt-1 text-sm text-fg-2">{upload.message}</p> : null}
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
         {facts.map(([name, value]) => (
           <div key={name}>

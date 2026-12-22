@@ -221,7 +221,7 @@ export async function runUpload(
       stored.status === "duplicate"
         ? "This scan was already uploaded."
         : !scan.complete
-          ? `Partial scan: used as newest prices only. ${FULL_SCAN_TIP}`
+          ? "Used as newest prices only, not for history or records."
           : stored.newest
             ? null
             : "Older than the newest scan, so it was added to the history only.";
@@ -260,8 +260,14 @@ async function recordFailure(db: Database, upload: StartedUpload, error: unknown
       : "Something went wrong on the site. Nothing was stored. Try again.";
   await db.execute(sql`
     UPDATE auctions.uploads SET status = ${status}, reason = ${reason}, message = ${message}, finished_at = now() WHERE id = ${upload.id}`);
-  // Only the kind of error: a message could quote the query or the file.
-  log("upload.failed", { upload: upload.id, status, reason, ...(known ? {} : { error: error instanceof Error ? error.name : "unknown" }) });
+  log("upload.failed", { upload: upload.id, status, reason, ...(known ? {} : errorKind(error)) });
+}
+
+/** Only the kind of error, with Postgres's code: a message could quote the query or the file. */
+function errorKind(error: unknown): Record<string, unknown> {
+  if (!(error instanceof Error)) return { error: "unknown" };
+  const code = (error as { code?: unknown }).code ?? (error.cause as { code?: unknown } | undefined)?.code;
+  return { error: error.name, ...(typeof code === "string" && /^[\w-]{1,40}$/.test(code) ? { code } : {}) };
 }
 
 class UploadInterrupted extends Error {}

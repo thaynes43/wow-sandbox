@@ -188,7 +188,7 @@ describe("a partial scan", () => {
     await upload([houseAt(first, [...filler(first), ...priced(first, 900_001, 500, 510)])]);
     const result = await upload([stale(second, [...filler(second), ...priced(second, 900_001, 9000, 9100)])]);
     expect(result).toMatchObject({ status: "stored", complete: false, reason: "partial" });
-    expect(result.message).toContain("Upload right after a full scan");
+    expect(result.message).toBe("Used as newest prices only, not for history or records.");
     const market = await marketId();
     expect((await getItemPrices(pg.db, { itemId: 900_001, marketId: market }))[0]).toMatchObject({ minUnitBuyout: 9000, complete: false });
     expect(await getLatestScan(pg.db, { marketId: market })).toMatchObject({ complete: false });
@@ -514,5 +514,7 @@ describe("a 300,000-listing export", () => {
     // Far below the web pod's 1 GiB; generous, because CI machines vary.
     expect(peak).toBeLessThan(500e6);
     expect(done.longestSliceMs).toBeLessThan(500);
+    // Seconds, not tens of seconds: a query planned badly showed up here first.
+    expect(done.ms).toBeLessThan(20_000);
   }, 120_000);
 });

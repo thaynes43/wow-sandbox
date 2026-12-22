@@ -71,7 +71,7 @@ export function UploadForm({ markets, preselected }: { markets: { slug: string; 
         : phase.step === "reading"
           ? "Reading the scan…"
           : null;
-  const field = "mt-1 block w-full rounded-md border border-line bg-surface px-3 py-2 text-base text-fg sm:text-sm";
+  const field = "mt-1 block h-11 w-full rounded-md border border-line bg-surface px-3 py-2 text-base text-fg sm:h-10 sm:text-sm";
 
   return (
     <div className="space-y-4">

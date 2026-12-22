@@ -43,7 +43,7 @@ export default async function UploadPage() {
             <table className="w-full text-sm">
               <thead className="border-b border-line">
                 <tr>
-                  <th className={th}>Uploaded</th>
+                  <th className={`${th} hidden sm:table-cell`}>Uploaded</th>
                   <th className={th}>Scan</th>
                   <th className={`${th} hidden text-right sm:table-cell`}>Listings</th>
                   <th className={th}>Result</th>
@@ -55,12 +55,12 @@ export default async function UploadPage() {
               <tbody className="divide-y divide-line">
                 {uploads.map((u) => (
                   <tr key={u.id}>
-                    <td className={`${td} whitespace-nowrap text-fg-2`}>
+                    <td className={`${td} hidden whitespace-nowrap text-fg-2 sm:table-cell`}>
                       <time dateTime={u.createdAt.toISOString()} title={formatDateTime(u.createdAt)}>
                         {formatAge(u.createdAt)}
                       </time>
                     </td>
-                    <td className={td}>
+                    <td className={`${td} whitespace-nowrap`}>
                       {u.marketLabel}
                       {u.scannedAt ? <span className="block text-xs text-fg-3">{formatDateTime(u.scannedAt)}</span> : null}
                     </td>

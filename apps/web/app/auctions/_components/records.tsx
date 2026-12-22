@@ -10,7 +10,7 @@ export function Records({ records }: { records: ItemRecords }) {
     <section aria-labelledby="records" className="rounded-lg border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id="records" className="text-base font-medium">
-          All-time
+          All-time lowest buyout
         </h2>
         <span className="inline-flex items-center rounded border border-line px-1.5 py-0.5 text-xs font-medium text-fg-2">
           Source: uploaded scans
@@ -20,12 +20,10 @@ export function Records({ records }: { records: ItemRecords }) {
         </span>
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
-        <Entry label="Lowest price" record={records.low} />
-        <Entry label="Highest price" record={records.high} />
+        <Entry label="Low" record={records.low} />
+        <Entry label="High" record={records.high} />
       </dl>
-      <p className="mt-3 text-xs text-fg-3">
-        The lowest asking price per unit in each scan. It counts once a second auction backs it up.
-      </p>
+      <p className="mt-3 text-xs text-fg-3">Asking prices per unit, not sales. One odd auction can&apos;t set a record.</p>
     </section>
   );
 }

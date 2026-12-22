@@ -62,6 +62,7 @@ export async function storeScan(
     await insertRows(tx, { scanId, marketId, scannedAt }, summary.rows);
     if (newest && scan.complete) await replaceLevels(tx, { scanId, marketId }, summary.levels);
     const namesAdded = await applyNames(tx, userId, summary);
+    await nameSuffixes(tx, summary.rows);
     return { status: "stored", scanId, namesAdded, newest };
   });
 }
@@ -144,19 +145,30 @@ async function applyNames(tx: Tx, userId: string, summary: ScanSummary): Promise
     )
     SELECT count(*)::int AS added FROM named`);
 
-  // A suffix is named the same on every variant that has it, the scan's new ones included.
+  return Number(added.rows[0]!.added);
+}
+
+/**
+ * Gives every variant with one of these suffixes the suffix's name: the one in
+ * use, else the best report, and the best report over the one in use once two
+ * people agree on it. The scan's new variants are named this way too.
+ */
+async function nameSuffixes(tx: Tx, rows: readonly ScanRow[]): Promise<void> {
+  const ids = sql.param([...new Set(rows.map((r) => r.suffixId))].filter((id) => id > 0));
+  // MATERIALIZED: inlined, the lookup would run again for every variant.
   await tx.execute(sql`
-    WITH ids AS (SELECT DISTINCT unnest(${column(summary.rows.filter((r) => r.suffixId !== 0), (r) => r.suffixId)}::int[]) AS id),
-    best AS (${winners("suffix", sql`(SELECT array_agg(id) FROM ids)`)}),
-    known AS (
-      SELECT ids.id, (SELECT max(v.suffix_name) FROM auctions.item_variants v WHERE v.suffix_id = ids.id) AS name FROM ids
-    ), final AS (
-      SELECT k.id, CASE WHEN k.name IS NULL OR b.votes >= 2 THEN coalesce(b.name, k.name) ELSE k.name END AS name
-        FROM known k LEFT JOIN best b ON b.ref_id = k.id
+    WITH best AS MATERIALIZED (${winners("suffix", ids)}),
+    known AS MATERIALIZED (
+      SELECT suffix_id, max(suffix_name) AS name FROM auctions.item_variants
+       WHERE suffix_name IS NOT NULL AND suffix_id = ANY (${ids}::int[]) GROUP BY suffix_id
+    ), final AS MATERIALIZED (
+      SELECT ids.id, CASE WHEN k.name IS NULL OR b.votes >= 2 THEN coalesce(b.name, k.name) ELSE k.name END AS name
+        FROM unnest(${ids}::int[]) AS ids (id)
+        LEFT JOIN known k ON k.suffix_id = ids.id
+        LEFT JOIN best b ON b.ref_id = ids.id
     )
     UPDATE auctions.item_variants v SET suffix_name = f.name
       FROM final f WHERE v.suffix_id = f.id AND f.name IS NOT NULL AND v.suffix_name IS DISTINCT FROM f.name`);
-  return Number(added.rows[0]!.added);
 }
 
 async function report(tx: Tx, kind: "item" | "suffix", userId: string, names: readonly ItemNameReport[]): Promise<void> {

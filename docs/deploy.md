@@ -57,7 +57,7 @@ Members and their agents send Auctioneer exports to the `web` role, at `/auction
 
 - **Body size:** 100 MB, Cloudflare's limit per request on its Free and Pro plans. The page compresses first: 300,000 listings are about 64 MB of text and 8 MB compressed. Do not put a buffering or body-limit middleware in front.
 - **Time:** no read timeout below 10 minutes at the ingress (Traefik v3 defaults `respondingTimeouts.readTimeout` to 60 seconds). The answer follows the last byte within seconds, well inside Cloudflare's 125 seconds.
-- **Memory:** one upload of 300,000 listings adds about 100 MB, and at most two run at a time, so the 1 GiB limit of `web` is enough. Reading takes under a second of CPU.
+- **Memory:** with uploads of 300,000 listings the `web` process peaked at 370 MB for one at a time and 503 MB for two at once, the most it accepts, so its 1 GiB limit is enough.
 - **Database:** a scan adds roughly 20,000 permanent rows.
 
 Agents that were connected before the `upload` scope existed keep reading. To upload, their owner connects them again.

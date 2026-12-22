@@ -19,7 +19,7 @@ The addon is Auctioneer (Forever) by crediar. Its own 4.0.17 source could not be
 
 - The page `/auctions/upload` posts it to `/auctions/upload/send`. An agent gets a one-time link, `/auctions/upload/<token>`, from the tool `auctions_create_upload_link` and sends the file there with PUT or POST.
 - The reader is a streaming tokenizer of our own for the literals the game writes. It evaluates nothing: any operator, call or unknown name refuses the file. Listings become numbers in typed arrays. The seller field is skipped without being decoded. The file is never written to disk, stored or logged.
-- It runs in the web process, in slices of about 8 ms with a turn of the event loop between them. A worker thread or a queue would add parts without a need: 300,000 listings (64 MB of text, 8 MB compressed) took 0.6 s of work, at most 20 ms in one go, and about 100 MB of memory.
+- It runs in the web process, in slices of about 8 ms with a turn of the event loop between them. A worker thread or a queue would add parts without a need. Measured on the production build with a made-up export of 300,000 listings (64 MB of text, 8 MB compressed): 1 to 3 s from first byte to answer, of which reading takes 0.6 s; the sign-in page, asked for all the while, answered in 6 to 10 ms at the median and 128 ms at worst; the process went from 117 MB to a peak of 370 MB. Two such uploads at once peaked at 503 MB.
 - Limits: 100 MB sent (Cloudflare's limit), 256 MB of text, 1,000,000 listings, 12 levels of nesting, 1 KB per string, two files at a time per process, 48 uploads per person per day, 10 minutes per upload. Plain text and gzip are both accepted. The page compresses in the browser.
 - Another format version is refused, and the message names it.
 
