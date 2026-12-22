@@ -15,10 +15,11 @@ import {
   listMarkets,
   searchItems,
   variantLabel,
+  type ItemDetailsResult,
   type MarketSummary,
 } from "@wow/auctions";
 import { mcpLog } from "../log.js";
-import { fail, hoursSince, money, ok, READ_ONLY } from "./shared.js";
+import { fail, hoursSince, itemRef, money, nameSource, ok, READ_ONLY } from "./shared.js";
 
 // The auction house tool family. Every name starts with `auctions_` so other
 // tool families can sit beside it on the one /mcp server. All read-only; every
@@ -62,6 +63,19 @@ function marketView(market: MarketSummary) {
       ? { source: BLIZZARD, dataAt: market.latestBlizzardAt.toISOString(), dataAgeHours: hoursSince(market.latestBlizzardAt) }
       : null,
   };
+}
+
+const NOT_KNOWN = {
+  no_record: "Blizzard has no record of this item, so its stats, effects and needs are not known.",
+  not_yet: "Blizzard has not been asked about this item yet, so its stats, effects and needs are missing.",
+};
+
+/** The tooltip from Blizzard, or the little other sources know about the item. */
+function detailsView(result: ItemDetailsResult) {
+  if (result.status === "found") return { source: BLIZZARD, ...result };
+  if (!result.known) return { status: result.status, known: null };
+  const { namedBy, ...known } = result.known;
+  return { status: result.status, known: { ...known, source: nameSource(namedBy) ?? nameSource("game"), note: NOT_KNOWN[result.status] } };
 }
 
 export async function resolveMarket(db: Database, slug: string | undefined): Promise<MarketSummary | null> {
@@ -115,10 +129,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
         market: found.slug,
         note: PRICE_NOTE,
         items: hits.map((hit) => ({
-          id: hit.id,
-          name: hit.name,
-          nameKnown: hit.nameKnown,
-          quality: hit.quality,
+          ...itemRef(hit),
           blizzard: hit.blizzardDataAt
             ? { source: BLIZZARD, lowestUnitBuyout: money(hit.blizzardLowestUnitBuyout), dataAt: hit.blizzardDataAt.toISOString() }
             : null,
@@ -139,7 +150,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
     "auctions_get_item_price",
     {
       title: "Get an item's latest price",
-      description: `An item's newest prices in one market, per variant (suffix id = bonus id): from Blizzard's newest data (lowest and median per-unit buyout, auctions, quantity, data time) and from the latest scan that listed it. \`details\` is the item's tooltip from Blizzard: type, stats, effects and needs, and for a recipe what it makes and its materials; a random bonus is not part of it. ${PRICE_NOTE}`,
+      description: `An item's newest prices in one market, per variant (suffix id = bonus id): from Blizzard's newest data (lowest and median per-unit buyout, auctions, quantity, data time) and from the latest scan that listed it. \`details\` is the item's tooltip from Blizzard: type, stats, effects and needs, and for a recipe what it makes and its materials; a random bonus is not part of it. For an item Blizzard has no record of, \`details.known\` has its name, kind, slot and levels from other sources. ${PRICE_NOTE}`,
       inputSchema: { itemId: itemIdArg, market: marketArg },
       annotations: READ_ONLY,
     },
@@ -156,8 +167,8 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
       ]);
       mcpLog("tool", { name: "auctions_get_item_price", results: (blizzard?.variants.length ?? 0) + prices.length });
       return ok({
-        item: { id: item.id, name: item.name, nameKnown: item.nameKnown, quality: item.quality },
-        details: { source: BLIZZARD, ...details },
+        item: itemRef(item),
+        details: detailsView(details),
         market: found.slug,
         note: PRICE_NOTE,
         blizzard: blizzard
@@ -243,7 +254,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
           : (item.variants.find((v) => v.suffixId === 0) ?? item.variants[0]);
       if (!variant) return fail(`Item ${itemId} has no variant in this market.`);
       const base = {
-        item: { id: item.id, name: item.name, nameKnown: item.nameKnown, quality: item.quality },
+        item: itemRef(item),
         variant: { suffixId: variant.suffixId, variant: variantLabel(variant.suffixId, variant.suffixName) },
         market: found.slug,
         note: PRICE_NOTE,

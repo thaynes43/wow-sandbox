@@ -508,8 +508,8 @@ describe("item details", () => {
       { item_class_id: 4, item_class: "Armor", item_subclass_id: 1, item_subclass: "Cloth", inventory_type: "FEET", item_level: 41, required_level: 36, within: true },
     ]);
     expect(await findItemDetails(pg.db, 900001)).toMatchObject({ status: "found", details: { name: "Made-up Blade", slot: "Feet", stats: ["+7 Agility"] } });
-    expect(await findItemDetails(pg.db, 900002)).toEqual({ status: "no_record" });
-    expect(await findItemDetails(pg.db, 999999)).toEqual({ status: "not_yet" });
+    expect(await findItemDetails(pg.db, 900002)).toEqual({ status: "no_record", known: null });
+    expect(await findItemDetails(pg.db, 999999)).toEqual({ status: "not_yet", known: null });
     expect(await count("items")).toBe(0);
 
     // Past its expiry the row is not read, and the purge deletes it.
@@ -543,7 +543,7 @@ describe("item details", () => {
     await pg.db.execute(sql`
       UPDATE auctions.api_item_names SET details = NULL, details_version = NULL WHERE item_id = 900001`);
     await pg.db.execute(sql`UPDATE auctions.api_item_names SET details_version = 30000 WHERE item_id = 900500`);
-    expect(await findItemDetails(pg.db, 900001)).toEqual({ status: "not_yet" });
+    expect(await findItemDetails(pg.db, 900001)).toEqual({ status: "not_yet", known: { id: 900001, name: "Made-up Blade", quality: 1, namedBy: "blizzard" } });
     state.requests = [];
     await run({ nameBudget: 1000 });
     expect(askedItems().sort()).toEqual([900001, 900500]);
@@ -556,7 +556,7 @@ describe("item details", () => {
     await run({ nameBudget: 5 }, { wantedItems: [901000, 900001, 901001] });
     expect(askedItems()).toEqual([901000, 900001, 901001, 900002, 900003]);
     expect(events.find((e) => e.event === "feed.names")?.fields).toEqual({ asked: 3, found: 1, failed: 2 });
-    expect(await findItemDetails(pg.db, 901000)).toEqual({ status: "not_yet" });
+    expect(await findItemDetails(pg.db, 901000)).toEqual({ status: "not_yet", known: null });
 
     // The next run asks again.
     state.requests = [];

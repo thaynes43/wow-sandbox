@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readReference } from "@wow/db/reference";
 import { REWARDS } from "@wow/favor/data";
 import { canBeLearned, findItem, findRecipe, GATHER_KINDS, GATHERING, LEARN_KINDS, PROFESSIONS, RECIPE_SOURCES, RECIPES, SKILL_MAX, VENDOR_GOODS, waysToGather } from "./index.js";
 import { TRAINER_SKILLS, UNSURE_SKILLS } from "./checked.js";
@@ -24,6 +25,15 @@ describe("recipes.json", () => {
       expect(s.url).toMatch(/^https:\/\//);
       expect(s.license).not.toBe("");
     }
+  });
+
+  it("calls every item what the rest of the site calls it", async () => {
+    // Both files come from the same sources. When this fails, one import ran and the other did not.
+    const { rows } = await readReference("auctions.game_items");
+    const names = new Map(rows.map(([id, name, quality]) => [Number(id), { name, quality: Number(quality) }]));
+    const used = new Set(RECIPES.flatMap((r) => [...(r.makes ? [r.makes] : []), ...r.materials.map(([id]) => id), ...r.taughtBy]));
+    const own = [...used].map((id) => findItem(id)!);
+    expect(own.filter((i) => names.get(i.id)?.name !== i.name || names.get(i.id)?.quality !== i.quality)).toEqual([]);
   });
 
   it("only names items it has a record of", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readReference } from "@wow/db/reference";
 import { CAMPS, CRATES, LIMITS, MATERIALS, PROFESSIONS, REWARDS, SOURCES, type SourceId, type Status } from "./index.js";
 
 // Consistency of the facts file. These rules describe the game as our sources
@@ -10,6 +11,20 @@ const everyFact: { name: string; status: Status; sources: SourceId[]; checked: s
   ...REWARDS.map((r) => ({ name: r.name, status: r.status, sources: r.sources, checked: r.checked })),
 ];
 const wholeAbove = (value: number, least: number) => Number.isSafeInteger(value) && value >= least;
+
+describe("item names", () => {
+  it("are the ones the rest of the site uses", async () => {
+    const { rows } = await readReference("auctions.game_items");
+    const names = new Map(rows.map(([id, name, quality]) => [Number(id), { name, quality: Number(quality) }]));
+    const own = [
+      ...CRATES,
+      ...MATERIALS,
+      ...REWARDS,
+      ...REWARDS.flatMap((r) => (r.hordeItemId && r.hordeName ? [{ itemId: r.hordeItemId, name: r.hordeName, quality: r.quality }] : [])),
+    ];
+    expect(own.filter((i) => names.get(i.itemId)?.name !== i.name || names.get(i.itemId)?.quality !== i.quality).map((i) => `${i.itemId} ${i.name}`)).toEqual([]);
+  });
+});
 
 describe("every fact", () => {
   it("names its sources and the day it was checked", () => {

@@ -62,10 +62,10 @@ export async function recommendNow(
   };
 }
 
-/** Names for crafted items the game's tables have no record of; the recipe file calls them after their recipe. */
+/** Names for crafted items the last import could name only after their recipe. None today; a new build can bring some. */
 export async function nameUnrecorded(db: Database, shown: readonly Pick<Recommendation, "recipe">[]): Promise<Map<number, { name: string; quality: number | null }>> {
   return getItemNames(
     db,
-    shown.flatMap(({ recipe }) => (recipe.makes !== null && findItem(recipe.makes)?.quality === null ? [recipe.makes] : [])),
+    shown.flatMap(({ recipe }) => (recipe.makes !== null && (findItem(recipe.makes)?.quality ?? null) === null ? [recipe.makes] : [])),
   );
 }

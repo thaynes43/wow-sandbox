@@ -1,5 +1,4 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -8,8 +7,9 @@ import { VENDOR_GOODS } from "../data/vendor-goods.js";
 import { readOrigins, readSkills } from "../import/att.js";
 import { buildRecipes, formatRecipeFile } from "../import/build.js";
 import { readGathering } from "../import/gathering.js";
-import { fetchAtt, fetchGameTables, findAttCommit, findBuild } from "../import/fetch.js";
-import { readGameTables } from "../import/game.js";
+import { DEFAULT_CACHE_DIR, fetchTables, findAttCommit, findBuild } from "@wow/game-data";
+import { fetchAtt } from "../import/fetch.js";
+import { GAME_TABLES, readGameTables } from "../import/game.js";
 import { changeReport } from "../import/report.js";
 
 // Rebuilds src/data/recipes.json for a game build and prints what changed.
@@ -21,11 +21,11 @@ const { values } = parseArgs({
 });
 const dataDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data");
 const target = path.join(dataDir, "recipes.json");
-const cacheDir = values.cache ?? path.join(tmpdir(), "wow-crafting-import");
+const cacheDir = values.cache ?? DEFAULT_CACHE_DIR;
 
 const build = await findBuild(values.build);
 const att = await findAttCommit(values.att);
-const game = readGameTables(await fetchGameTables(build.id, cacheDir));
+const game = readGameTables(await fetchTables(build.id, GAME_TABLES, cacheDir));
 const attFiles = await fetchAtt(att.id, cacheDir);
 
 const byItem = new Map<number, number[]>();
@@ -57,7 +57,7 @@ const sources: Record<SourceId, RecipeSource> = {
   },
 };
 
-const { file, refills, withoutRecord, toCheck } = buildRecipes(game, origins, readSkills(attFiles.skills), sources, (materials, qualityOf) =>
+const { file, refills, withoutRecord, toCheck } = buildRecipes(game, origins, readSkills(attFiles.skills), attFiles.items, sources, (materials, qualityOf) =>
   readGathering(attFiles.files, materials, qualityOf),
 );
 const before = await readFile(target, "utf8").then(

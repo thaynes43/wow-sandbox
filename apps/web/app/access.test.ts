@@ -228,8 +228,8 @@ describe("an item's details", () => {
     expect(found.status).toBe(200);
     expect(found.headers.get("cache-control")).toBe("private, no-store");
     expect(await found.json()).toEqual({ status: "found", details: { id: 900001, name: "Made-up Boots", quality: 1, slot: "Feet", type: "Junk" } });
-    expect(await (await ask("900002", jar)).json()).toEqual({ status: "no_record" });
-    expect(await (await ask("900003", jar)).json()).toEqual({ status: "not_yet" });
+    expect(await (await ask("900002", jar)).json()).toEqual({ status: "no_record", known: null });
+    expect(await (await ask("900003", jar)).json()).toEqual({ status: "not_yet", known: null });
     for (const bad of ["0", "-1", "1e3", "x", "12345678901"]) expect((await ask(bad, jar)).status, bad).toBe(400);
   });
 });

@@ -18,6 +18,8 @@ World of Warcraft Forever tools: one site with an MCP server, plus addons. Layou
 - Game facts about Merchant's Favor live in `packages/favor/src/data`, each with sources, a check date and a status (ADR-004). Change a number only with a source about WoW Forever; Season of Discovery looks similar and is a different game. Mark what sources do not settle as `unconfirmed`.
 - Recipes live in `packages/crafting/src/data/recipes.json`, written by `pnpm --filter @wow/crafting import-recipes` (ADR-007). Never edit it by hand: put a correction in `checked.ts` and import again. Do not copy GPL or all-rights-reserved addon data into this repo.
 - What is worth making is ranked in one place, `packages/crafting/src/recommend.ts` (ADR-009). A material without a known origin is never called farmable. A person's professions are theirs: take the user from the session or the token, never from a form, a URL or a tool's arguments.
+- What an item is called, its quality and its category come from `packages/auctions/src/item-facts.ts` (ADR-011). Use its fragments in every query that shows an item; never join the name tables yourself.
+- The item lists in `packages/db/reference` are written by `pnpm --filter @wow/game-data import-items`, never by hand. For a new game build run it first, then `import-recipes`.
 - Every MCP tool and query result is bounded.
 - Prices are asking prices in copper. Pages and tools say so and never call them sales.
 - Record a decision that others must follow as a new file in `docs/adr/`.

@@ -1,10 +1,10 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
+import { itemFact, joinItemFacts } from "../item-facts.js";
 
-// Categories as the in-game auction house groups things: Blizzard's item class
-// and subclass, from the item details the feed stores (ADR-005). Details arrive
-// gradually and about a third of items never get any, so a list must work
-// without them.
+// Categories as the in-game auction house groups things: item class and
+// subclass, from Blizzard's record or the game's own tables (ADR-011). An item
+// newer than both has none, so a list must work without them.
 
 export interface AuctionCategory {
   classId: number;
@@ -25,19 +25,19 @@ export function subcategoryName(classId: number, subclassId: number, name: strin
   return hands && !/hand/i.test(name) ? `${hands} ${name}` : name;
 }
 
-/** The categories with something listed in the market's newest data. Empty while no item details exist. */
+/** The categories with something listed in the market's newest data. */
 export async function listAuctionCategories(
   db: Database,
   marketId: number,
 ): Promise<{ categories: AuctionCategory[]; uncategorized: number }> {
   const result = await db.execute(sql`
-    SELECT d.item_class_id AS class_id, max(d.item_class) AS class, d.item_subclass_id AS subclass_id,
-           max(d.item_subclass) AS subclass, count(*)::int AS items
-      FROM auctions.live_api_item_totals t
-      LEFT JOIN auctions.live_api_item_details d ON d.item_id = t.item_id
-     WHERE t.market_id = ${marketId}
-     GROUP BY d.item_class_id, d.item_subclass_id
-     ORDER BY d.item_class_id, d.item_subclass_id
+    SELECT f.class_id, max(f.class) AS class, f.subclass_id, max(f.subclass) AS subclass, count(*)::int AS items FROM (
+      SELECT ${itemFact.classId} AS class_id, ${itemFact.class} AS class, ${itemFact.subclassId} AS subclass_id, ${itemFact.subclass} AS subclass
+        FROM auctions.live_api_item_totals t ${joinItemFacts(sql`t.item_id`)}
+       WHERE t.market_id = ${marketId}
+    ) f
+     GROUP BY f.class_id, f.subclass_id
+     ORDER BY f.class_id, f.subclass_id
      LIMIT 500`);
   const categories = new Map<number, AuctionCategory>();
   let uncategorized = 0;

@@ -19,7 +19,7 @@ beforeAll(async () => {
   before = mkdtempSync(join(tmpdir(), "wow-migrations-"));
   // Every other one has run there, later numbers included.
   for (const file of readdirSync(all).filter((name) => name !== "0006_auction_browser.sql")) cpSync(join(all, file), join(before, file));
-  await migrate(pg.url, { migrationsDir: pathToFileURL(`${before}/`) });
+  await migrate(pg.url, { migrationsDir: pathToFileURL(`${before}/`), reference: false });
   await pg.db.execute("INSERT INTO auctions.markets (region, ruleset, faction) VALUES ('us', 'normal', 'alliance')");
   for (const hoursAgo of [24, 1]) {
     await pg.db.execute(`
@@ -42,7 +42,7 @@ afterAll(async () => {
 });
 
 it("lists the newest snapshot right after the migration, without a change it cannot know", async () => {
-  expect((await migrate(pg.url)).applied).toEqual(["0006_auction_browser.sql"]);
+  expect((await migrate(pg.url, { reference: false })).applied).toEqual(["0006_auction_browser.sql"]);
   const result = await browseAuctions(pg.db, { marketId: 1, sort: { by: "listed", descending: true } });
   expect(result).toMatchObject({ total: 2, comparison: null });
   expect(result!.rows.map((r) => [r.itemId, r.variants, r.quantity, r.minUnitBuyout, r.medianUnitBuyout, r.change, r.gap])).toEqual([

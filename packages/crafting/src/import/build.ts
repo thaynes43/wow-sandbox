@@ -1,5 +1,6 @@
 import { TRAINER_SKILLS, UNSURE_SKILLS } from "../data/checked.js";
 import { LEARN_KINDS, SKILL_MAX, type GatherRow, type ItemRow, type LearnKind, type RecipeFile, type RecipeRow, type RecipeSource, type SourceId } from "../data/types.js";
+import type { AttItem } from "@wow/game-data";
 import type { Origin } from "./att.js";
 import type { GameData } from "./game.js";
 
@@ -18,6 +19,7 @@ export function buildRecipes(
   game: GameData,
   origins: ReadonlyMap<number, Origin>,
   skills: ReadonlyMap<number, number>,
+  attItems: ReadonlyMap<number, AttItem>,
   sources: Record<SourceId, RecipeSource>,
   gathering: (materials: ReadonlySet<number>, qualityOf: (itemId: number) => number | null) => GatherRow[] = () => [],
 ): Built {
@@ -27,7 +29,11 @@ export function buildRecipes(
   const refills: string[] = [];
   const toCheck: Built["toCheck"] = [];
   const need = (id: number, fallback: string) => {
-    if (!items.has(id)) items.set(id, game.items.get(id) ?? { id, name: fallback, quality: null });
+    if (items.has(id)) return;
+    // The site's order for items neither uploads nor Blizzard name (ADR-011): the game's tables, then AllTheThings.
+    const other = attItems.get(id);
+    const known = other && { id, name: other.name, quality: other.quality, ...(other.binds ? { binds: true as const } : {}) };
+    items.set(id, game.items.get(id) ?? known ?? { id, name: fallback, quality: null });
   };
 
   for (const r of game.recipes) {

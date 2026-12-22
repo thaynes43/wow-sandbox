@@ -1,7 +1,7 @@
 import * as z from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Database } from "@wow/db";
-import { DEFAULT_MARKET_SLUG, detailsResult, findMarket, type MaybeDetails } from "@wow/auctions";
+import { DEFAULT_MARKET_SLUG, findMarket, recordStatus, type MaybeDetails } from "@wow/auctions";
 import {
   CAMPS,
   CRATES,
@@ -145,7 +145,7 @@ export function registerFavorTools(server: McpServer, db: Database): void {
             kind: r.kind,
             does: lines[itemId] ?? null,
             makes: recipeView(details.get(itemId)),
-            blizzardRecord: detailsResult(details.get(itemId)).status,
+            blizzardRecord: recordStatus(details.get(itemId)),
             favor: r.favor,
             alsoCosts: r.copper ? money(r.copper) : null,
             profession: r.profession,

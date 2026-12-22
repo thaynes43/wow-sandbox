@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { formatMoney } from "@wow/auctions";
+import { formatMoney, type NamedBy } from "@wow/auctions";
 
 // Small helpers every tool family uses.
 
@@ -12,6 +12,25 @@ export function ok(body: unknown): CallToolResult {
 export function fail(message: string): CallToolResult {
   return { isError: true, content: [{ type: "text", text: message }] };
 }
+
+const NAME_SOURCES: Record<NamedBy, string> = {
+  upload: "uploaded scans",
+  blizzard: "Blizzard",
+  game: "the game's own data files",
+  allthethings: "AllTheThings, an addon's item list",
+};
+
+/** Where an item's name is from (ADR-011), or null when nobody can name it. */
+export const nameSource = (namedBy: NamedBy | null): string | null => (namedBy ? NAME_SOURCES[namedBy] : null);
+
+/** An item as the tools name it. */
+export const itemRef = (item: { id: number; name: string; nameKnown: boolean; namedBy: NamedBy | null; quality: number | null }) => ({
+  id: item.id,
+  name: item.name,
+  nameKnown: item.nameKnown,
+  nameSource: nameSource(item.namedBy),
+  quality: item.quality,
+});
 
 export function hoursSince(date: Date | null): number | null {
   return date ? Math.round(((Date.now() - date.getTime()) / 3_600_000) * 10) / 10 : null;

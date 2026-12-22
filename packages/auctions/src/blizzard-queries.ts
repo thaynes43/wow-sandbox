@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
 import { newestSnapshot, toComparison, type Comparison } from "./browse/comparison.js";
 import { changePercent } from "./browse/ranking.js";
+import { itemFact, joinItemFacts, suffixName, type NamedBy } from "./item-facts.js";
 import { itemLabel, SNAPSHOT_DATA_AT } from "./queries.js";
 
 // Read model for Blizzard's prices (ADR-003). Every query goes through the
@@ -54,6 +55,7 @@ export interface ItemOverview {
   id: number;
   name: string;
   nameKnown: boolean;
+  namedBy: NamedBy | null;
   quality: number | null;
   /** Variants from uploads and from Blizzard's live data for the market, by suffix id. */
   variants: { suffixId: number; suffixName: string | null }[];
@@ -160,34 +162,29 @@ export async function getBlizzardItemHistory(
 }
 
 /**
- * An item as the pages and tools show it, from whichever source knows it:
- * the name from uploads (auctions.items) first, then Blizzard's live name,
- * else "Item <id>". Null when no source has ever seen the id.
+ * An item as the pages and tools show it, by the one rule for names and
+ * qualities (item-facts.ts), else "Item <id>". Null when no
+ * source has ever seen the id.
  */
 export async function getItemOverview(db: Database, itemId: number, marketId: number | null): Promise<ItemOverview | null> {
   if (!validItemId(itemId)) return null;
   const result = await db.execute(sql`
-    SELECT coalesce(i.name, n.name) AS name, coalesce(i.quality, n.quality) AS quality,
-           (i.id IS NOT NULL OR n.item_id IS NOT NULL
+    SELECT ${itemFact.name} AS name, ${itemFact.namedBy} AS named_by, ${itemFact.quality} AS quality,
+           (${itemFact.name} IS NOT NULL
+            OR EXISTS (SELECT 1 FROM auctions.live_api_item_names n WHERE n.item_id = ${itemId})
             OR EXISTS (SELECT 1 FROM auctions.item_variants v WHERE v.item_id = ${itemId})
             OR EXISTS (SELECT 1 FROM auctions.live_api_item_prices p WHERE p.item_id = ${itemId})) AS known
-      FROM (SELECT ${itemId}::int AS id) q
-      LEFT JOIN auctions.items i ON i.id = q.id
-      LEFT JOIN auctions.live_api_item_names n ON n.item_id = q.id`);
+      FROM (SELECT ${itemId}::int AS id) q ${joinItemFacts(sql`q.id`)}`);
   const row = result.rows[0]!;
   if (!row.known) return null;
   const variants = await db.execute(sql`
-    SELECT v.suffix_id,
-           -- A suffix has one name on every item, so another item's upload can name it.
-           coalesce(max(v.suffix_name), (SELECT max(o.suffix_name) FROM auctions.item_variants o
-                                          WHERE o.suffix_id = v.suffix_id AND o.suffix_name IS NOT NULL)) AS suffix_name
+    SELECT v.suffix_id, ${suffixName(sql`v.suffix_id`)} AS suffix_name
       FROM (
-      SELECT suffix_id, suffix_name FROM auctions.item_variants WHERE item_id = ${itemId}
-      UNION ALL
-      SELECT DISTINCT suffix_id, NULL::text FROM auctions.live_api_item_prices
+      SELECT suffix_id FROM auctions.item_variants WHERE item_id = ${itemId}
+      UNION
+      SELECT suffix_id FROM auctions.live_api_item_prices
        WHERE market_id = ${marketId ?? -1} AND item_id = ${itemId}
     ) v
-     GROUP BY v.suffix_id
      ORDER BY v.suffix_id
      LIMIT ${BLIZZARD_LIMITS.variantsMax}`);
   const name = (row.name as string | null) ?? null;
@@ -195,6 +192,7 @@ export async function getItemOverview(db: Database, itemId: number, marketId: nu
     id: itemId,
     name: name ?? itemLabel(itemId),
     nameKnown: name !== null,
+    namedBy: (row.named_by as NamedBy | null) ?? null,
     quality: numOrNull(row.quality),
     variants: variants.rows.map((v) => ({ suffixId: num(v.suffix_id), suffixName: (v.suffix_name as string | null) ?? null })),
   };
