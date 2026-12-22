@@ -2,10 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@wow/db";
-import { getItem, getItemHistory, getItemPrices } from "@wow/auctions";
+import {
+  getBlizzardItemHistory,
+  getBlizzardItemPrices,
+  getItemHistory,
+  getItemOverview,
+  getItemPrices,
+  variantLabel,
+} from "@wow/auctions";
 import { formatCount, formatDateTime } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
-import { ScanAge, SampleBadge } from "../../_components/badges";
+import { BlizzardSource, ScanAge, SampleBadge } from "../../_components/badges";
 import { ItemName } from "../../_components/item-name";
 import { MarketSwitcher } from "../../_components/market-switcher";
 import { Money } from "../../_components/money";
@@ -14,7 +21,13 @@ import { param, resolveMarket } from "../../_lib/market";
 
 export const dynamic = "force-dynamic";
 
-const RANGES = [
+// Blizzard keeps at most 30 days (ADR-003); scans keep history for good.
+const BLIZZARD_RANGES = [
+  { days: 1, label: "1 day" },
+  { days: 7, label: "7 days" },
+  { days: 30, label: "30 days" },
+];
+const SCAN_RANGES = [
   { days: 7, label: "7 days" },
   { days: 30, label: "30 days" },
   { days: 90, label: "90 days" },
@@ -30,7 +43,7 @@ function parseId(raw: string): number | null {
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const id = parseId((await params).id);
-  const item = id ? await getItem(db, id).catch(() => null) : null;
+  const item = id ? await getItemOverview(db, id, null).catch(() => null) : null;
   return { title: item ? item.name : "Item" };
 }
 
@@ -42,38 +55,51 @@ export default async function ItemPage({ params, searchParams }: { params: Param
   const search = await searchParams;
   await requireViewer(`/auctions/items/${encodeURIComponent(rawId)}`);
 
+  const { market, markets } = await resolveMarket(param(search.m));
   const id = parseId(rawId);
-  const item = id ? await getItem(db, id) : null;
+  const item = id ? await getItemOverview(db, id, market?.id ?? null) : null;
   if (!item) notFound();
 
-  const { market, markets } = await resolveMarket(param(search.m));
   const requestedSuffix = Number(param(search.s) ?? NaN);
   const variant =
     item.variants.find((v) => v.suffixId === requestedSuffix) ??
     item.variants.find((v) => v.suffixId === 0) ??
     item.variants[0] ??
     null;
-  const days = RANGES.find((r) => r.days === Number(param(search.d)))?.days ?? 30;
+  const blizzardDays = BLIZZARD_RANGES.find((r) => r.days === Number(param(search.bd)))?.days ?? 7;
+  const scanDays = SCAN_RANGES.find((r) => r.days === Number(param(search.d)))?.days ?? 30;
 
-  const prices = market ? await getItemPrices(db, { itemId: item.id, marketId: market.id }) : [];
+  const [blizzard, blizzardHistory, prices, scanHistory] = market
+    ? await Promise.all([
+        getBlizzardItemPrices(db, { itemId: item.id, marketId: market.id }),
+        variant
+          ? getBlizzardItemHistory(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id, days: blizzardDays })
+          : null,
+        getItemPrices(db, { itemId: item.id, marketId: market.id }),
+        variant ? getItemHistory(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id, days: scanDays }) : null,
+      ])
+    : [null, null, [], null];
+  const blizzardLatest = variant ? (blizzard?.variants.find((v) => v.suffixId === variant.suffixId) ?? null) : null;
   const latest = variant ? (prices.find((p) => p.suffixId === variant.suffixId) ?? null) : null;
-  const history =
-    market && variant ? await getItemHistory(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id, days }) : null;
+  // Scan sections appear only where this item has scan data.
+  const hasScans = latest !== null || (scanHistory?.points.length ?? 0) > 0;
 
-  const href = (next: { m?: string; s?: number; d?: number }) => {
+  const href = (next: { s?: number; d?: number; bd?: number }) => {
     const query = new URLSearchParams();
-    const m = next.m ?? market?.slug;
-    if (m) query.set("m", m);
+    if (market) query.set("m", market.slug);
     const s = next.s ?? variant?.suffixId;
     if (s) query.set("s", String(s));
-    const d = next.d ?? days;
+    const bd = next.bd ?? blizzardDays;
+    if (bd !== 7) query.set("bd", String(bd));
+    const d = next.d ?? scanDays;
     if (d !== 30) query.set("d", String(d));
     const qs = query.toString();
     return `/auctions/items/${item.id}${qs ? `?${qs}` : ""}`;
   };
 
   const sample = latest?.source === "seed";
-  const recent = history ? [...history.points].reverse().slice(0, 30) : [];
+  const recentScans = scanHistory ? [...scanHistory.points].reverse().slice(0, 30) : [];
+  const recentBlizzard = blizzardHistory ? [...blizzardHistory.points].reverse().slice(0, 30) : [];
 
   return (
     <div className="space-y-5">
@@ -88,7 +114,13 @@ export default async function ItemPage({ params, searchParams }: { params: Param
           <h1 className="text-2xl font-semibold tracking-tight">
             <ItemName name={item.name} quality={item.quality} suffix={variant?.suffixName} />
           </h1>
-          <p className="mt-0.5 text-sm text-fg-3">Item {item.id}</p>
+          {item.nameKnown || (variant && variant.suffixId !== 0 && !variant.suffixName) ? (
+            <p className="mt-0.5 text-sm text-fg-3">
+              {[item.nameKnown ? `Item ${item.id}` : null, variant && variant.suffixId !== 0 && !variant.suffixName ? variantLabel(variant.suffixId, null) : null]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          ) : null}
         </div>
         {market ? <MarketSwitcher markets={markets.map((m) => ({ slug: m.slug, label: m.label }))} current={market.slug} /> : null}
       </div>
@@ -107,7 +139,7 @@ export default async function ItemPage({ params, searchParams }: { params: Param
                       current ? "border-line-strong bg-surface-2 font-medium text-fg" : "border-line text-fg-2 hover:bg-surface-2"
                     }`}
                   >
-                    {v.suffixName ?? "No suffix"}
+                    {variantLabel(v.suffixId, v.suffixName)}
                   </Link>
                 </li>
               );
@@ -116,141 +148,256 @@ export default async function ItemPage({ params, searchParams }: { params: Param
         </nav>
       ) : null}
 
-      <section aria-labelledby="latest-price" className="rounded-lg border border-line bg-surface p-4">
+      <section aria-labelledby="blizzard-price" className="rounded-lg border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 id="latest-price" className="text-base font-medium">
-            Latest scan
+          <h2 id="blizzard-price" className="text-base font-medium">
+            Blizzard
           </h2>
-          {latest ? (
-            <span className="text-sm text-fg-2">
-              <ScanAge at={latest.scannedAt} prefix="" />
-            </span>
+          {blizzard ? (
+            <>
+              <span className="text-sm text-fg-2">
+                <ScanAge at={blizzard.snapshot.dataAt} prefix="" />
+              </span>
+              <BlizzardSource />
+              <span className="text-xs text-fg-3 sm:ml-auto">Asking prices per unit, not sales</span>
+            </>
           ) : null}
-          {sample ? <SampleBadge /> : null}
-          <span className="text-xs text-fg-3 sm:ml-auto">Asking prices per unit, not sales</span>
         </div>
-        {latest ? (
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        {blizzardLatest ? (
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
             <div>
               <dt className="text-xs text-fg-3">Lowest buyout</dt>
               <dd className="mt-0.5 text-xl font-semibold">
-                <Money copper={latest.minUnitBuyout} pad={false} />
+                <Money copper={blizzardLatest.minUnitBuyout} pad={false} />
               </dd>
             </div>
             <div>
               <dt className="text-xs text-fg-3">Median buyout</dt>
               <dd className="mt-0.5 text-xl">
-                <Money copper={latest.medianUnitBuyout} pad={false} />
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-fg-3">Lowest bid</dt>
-              <dd className="mt-0.5 text-base text-fg-2">
-                <Money copper={latest.minUnitBid} pad={false} />
+                <Money copper={blizzardLatest.medianUnitBuyout} pad={false} />
               </dd>
             </div>
             <div>
               <dt className="text-xs text-fg-3">Listed</dt>
               <dd className="num mt-0.5 text-base text-fg-2">
-                {formatCount(latest.quantity)} in {formatCount(latest.auctions)} {latest.auctions === 1 ? "auction" : "auctions"}
+                {formatCount(blizzardLatest.quantity)} in {formatCount(blizzardLatest.auctions)}{" "}
+                {blizzardLatest.auctions === 1 ? "auction" : "auctions"}
               </dd>
             </div>
           </dl>
         ) : (
-          <p className="mt-2 text-sm text-fg-2">Not listed in any scan of {market?.label ?? "this market"}.</p>
+          <p className="mt-2 text-sm text-fg-2">{blizzard ? "Not listed right now." : "No Blizzard data for this market yet."}</p>
         )}
       </section>
 
-      {history ? (
+      {blizzardHistory ? (
+        <section aria-labelledby="blizzard-history" className="rounded-lg border border-line bg-surface p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="blizzard-history" className="text-base font-medium">
+              Blizzard history
+            </h2>
+            <RangeNav ranges={BLIZZARD_RANGES} current={blizzardDays} href={(days) => href({ bd: days })} />
+          </div>
+          <PriceChart
+            label={`Lowest and median buyout from Blizzard over the last ${blizzardDays === 1 ? "day" : `${blizzardDays} days`}. The values are listed below the chart.`}
+            emptyText="No Blizzard data in this range."
+            points={blizzardHistory.points.map((p) => ({
+              t: p.at.getTime(),
+              min: p.minUnitBuyout,
+              median: p.medianUnitBuyout,
+              quantity: p.quantity,
+            }))}
+          />
+          <RangeSpan range={blizzardHistory.range} label={blizzardDays === 1 ? "last day" : `last ${blizzardDays} days`} />
+          {recentBlizzard.length > 0 ? (
+            <details className="mt-3 border-t border-line pt-3 text-sm">
+              <summary className="cursor-pointer text-fg-2">Values</summary>
+              <PointTable
+                rows={recentBlizzard.map((p) => ({ at: p.at, min: p.minUnitBuyout, median: p.medianUnitBuyout, quantity: p.quantity }))}
+                timeLabel="Data from"
+              />
+            </details>
+          ) : null}
+        </section>
+      ) : null}
+
+      {hasScans ? (
+        <section aria-labelledby="latest-price" className="rounded-lg border border-line bg-surface p-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 id="latest-price" className="text-base font-medium">
+              Latest scan
+            </h2>
+            {latest ? (
+              <span className="text-sm text-fg-2">
+                <ScanAge at={latest.scannedAt} prefix="" />
+              </span>
+            ) : null}
+            {sample ? <SampleBadge /> : null}
+            <span className="text-xs text-fg-3 sm:ml-auto">Asking prices per unit, not sales</span>
+          </div>
+          {latest ? (
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+              <div>
+                <dt className="text-xs text-fg-3">Lowest buyout</dt>
+                <dd className="mt-0.5 text-xl font-semibold">
+                  <Money copper={latest.minUnitBuyout} pad={false} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-fg-3">Median buyout</dt>
+                <dd className="mt-0.5 text-xl">
+                  <Money copper={latest.medianUnitBuyout} pad={false} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-fg-3">Lowest bid</dt>
+                <dd className="mt-0.5 text-base text-fg-2">
+                  <Money copper={latest.minUnitBid} pad={false} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-fg-3">Listed</dt>
+                <dd className="num mt-0.5 text-base text-fg-2">
+                  {formatCount(latest.quantity)} in {formatCount(latest.auctions)} {latest.auctions === 1 ? "auction" : "auctions"}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="mt-2 text-sm text-fg-2">Not in the latest scan of {market?.label ?? "this market"}.</p>
+          )}
+        </section>
+      ) : null}
+
+      {hasScans && scanHistory ? (
         <section aria-labelledby="history" className="rounded-lg border border-line bg-surface p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 id="history" className="text-base font-medium">
-              Price history
+              Scan history
             </h2>
-            <nav aria-label="Range">
-              <ul className="flex gap-1 text-sm">
-                {RANGES.map((r) => (
-                  <li key={r.days}>
-                    <Link
-                      href={href({ d: r.days })}
-                      aria-current={r.days === days ? "page" : undefined}
-                      className={`block rounded-md px-2 py-1 no-underline ${
-                        r.days === days ? "bg-surface-2 font-medium text-fg" : "text-fg-2 hover:bg-surface-2"
-                      }`}
-                    >
-                      {r.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
+            <RangeNav ranges={SCAN_RANGES} current={scanDays} href={(days) => href({ d: days })} />
           </div>
           <PriceChart
-            label={`Lowest and median buyout per scan over the last ${days} days. The scans table below lists the same values.`}
-            points={history.points.map((p) => ({
+            label={`Lowest and median buyout per scan over the last ${scanDays} days. The scans table below lists the same values.`}
+            points={scanHistory.points.map((p) => ({
               t: p.scannedAt.getTime(),
               min: p.minUnitBuyout,
               median: p.medianUnitBuyout,
               quantity: p.quantity,
             }))}
           />
-          {history.range.lowest && history.range.highest ? (
-            <dl className="mt-3 border-t border-line pt-3 text-sm">
-              <dt className="text-xs text-fg-3">Lowest buyout, last {days} days</dt>
-              <dd className="mt-0.5">
-                <span title={formatDateTime(history.range.lowest.at)}>
-                  <Money copper={history.range.lowest.copper} pad={false} />
-                </span>
-                <span className="px-1.5 text-fg-3">to</span>
-                <span title={formatDateTime(history.range.highest.at)}>
-                  <Money copper={history.range.highest.copper} pad={false} />
-                </span>
-              </dd>
-            </dl>
-          ) : null}
+          <RangeSpan range={scanHistory.range} label={`last ${scanDays} days`} />
         </section>
       ) : null}
 
-      {recent.length > 0 ? (
+      {hasScans && recentScans.length > 0 ? (
         <section aria-labelledby="scans" className="space-y-2">
           <h2 id="scans" className="text-base font-medium">
             Scans
           </h2>
           <div className="overflow-hidden rounded-lg border border-line bg-surface">
-            <table className="w-full text-sm">
-              <thead className="border-b border-line">
-                <tr>
-                  <th className={th}>Scanned</th>
-                  <th className={`${th} text-right`}>Lowest</th>
-                  <th className={`${th} text-right`}>Median</th>
-                  <th className={`${th} hidden text-right sm:table-cell`}>Listed</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {recent.map((p) => (
-                  <tr key={p.scannedAt.toISOString()}>
-                    <td className={`${td} whitespace-nowrap text-fg-2`}>
-                      <time dateTime={p.scannedAt.toISOString()}>{formatDateTime(p.scannedAt)}</time>
-                    </td>
-                    <td className={`${td} text-right`}>
-                      <Money copper={p.minUnitBuyout} />
-                    </td>
-                    <td className={`${td} text-right text-fg-2`}>
-                      <Money copper={p.medianUnitBuyout} />
-                    </td>
-                    <td className={`${td} num hidden text-right text-fg-2 sm:table-cell`}>{formatCount(p.quantity)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <PointTable
+              rows={recentScans.map((p) => ({ at: p.scannedAt, min: p.minUnitBuyout, median: p.medianUnitBuyout, quantity: p.quantity }))}
+              timeLabel="Scanned"
+            />
           </div>
-          {history && history.points.length > recent.length ? (
+          {scanHistory && scanHistory.points.length > recentScans.length ? (
             <p className="text-xs text-fg-3">
-              The {recent.length} newest of {history.points.length} scans in this range.
+              The {recentScans.length} newest of {scanHistory.points.length} scans in this range.
             </p>
           ) : null}
         </section>
       ) : null}
     </div>
+  );
+}
+
+function RangeNav({
+  ranges,
+  current,
+  href,
+}: {
+  ranges: { days: number; label: string }[];
+  current: number;
+  href: (days: number) => string;
+}) {
+  return (
+    <nav aria-label="Range">
+      <ul className="flex gap-1 text-sm">
+        {ranges.map((r) => (
+          <li key={r.days}>
+            <Link
+              href={href(r.days)}
+              aria-current={r.days === current ? "page" : undefined}
+              className={`block rounded-md px-2 py-1 no-underline ${
+                r.days === current ? "bg-surface-2 font-medium text-fg" : "text-fg-2 hover:bg-surface-2"
+              }`}
+            >
+              {r.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+function RangeSpan({
+  range,
+  label,
+}: {
+  range: { lowest: { copper: number; at: Date } | null; highest: { copper: number; at: Date } | null };
+  label: string;
+}) {
+  if (!range.lowest || !range.highest) return null;
+  return (
+    <dl className="mt-3 border-t border-line pt-3 text-sm">
+      <dt className="text-xs text-fg-3">Lowest buyout, {label}</dt>
+      <dd className="mt-0.5">
+        <span title={formatDateTime(range.lowest.at)}>
+          <Money copper={range.lowest.copper} pad={false} />
+        </span>
+        <span className="px-1.5 text-fg-3">to</span>
+        <span title={formatDateTime(range.highest.at)}>
+          <Money copper={range.highest.copper} pad={false} />
+        </span>
+      </dd>
+    </dl>
+  );
+}
+
+function PointTable({
+  rows,
+  timeLabel,
+}: {
+  rows: { at: Date; min: number | null; median: number | null; quantity: number }[];
+  timeLabel: string;
+}) {
+  return (
+    <table className="w-full text-sm">
+      <thead className="border-b border-line">
+        <tr>
+          <th className={th}>{timeLabel}</th>
+          <th className={`${th} text-right`}>Lowest</th>
+          <th className={`${th} text-right`}>Median</th>
+          <th className={`${th} hidden text-right sm:table-cell`}>Listed</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-line">
+        {rows.map((p) => (
+          <tr key={p.at.toISOString()}>
+            <td className={`${td} whitespace-nowrap text-fg-2`}>
+              <time dateTime={p.at.toISOString()}>{formatDateTime(p.at)}</time>
+            </td>
+            <td className={`${td} text-right`}>
+              <Money copper={p.min} />
+            </td>
+            <td className={`${td} text-right text-fg-2`}>
+              <Money copper={p.median} />
+            </td>
+            <td className={`${td} num hidden text-right text-fg-2 sm:table-cell`}>{formatCount(p.quantity)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
