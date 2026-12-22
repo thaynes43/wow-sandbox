@@ -20,7 +20,13 @@ The live data is noisy. On 2026-12-22 one item was listed once at 100,000 gold. 
 - In a price order (lowest, median), items with fewer than five auctions come after the rest, in both directions. The page marks where they start.
 - The real lowest and median still show as they are.
 - The numbers are set once, in `packages/auctions/src/browse/ranking.ts`. The feed stores both prices per variant (`third_unit_buyout`, `middle_unit_buyout`), empty below five auctions, so their history builds up with the snapshots.
-- What it does not catch: one seller posting three or more silly listings of the same item. Blizzard names no sellers.
+- What it does not catch: one seller posting three or more silly listings of the same item (Blizzard names no sellers), and an item with five to nine auctions at two very different prices, whose third can flip between them.
+
+Checked on one real hour (2026-12-22, 21:16 to 22:16 UTC, 6,076 ranked variants):
+
+- By plain lowest price, 43 of the 50 biggest drops had fewer than five auctions. By this rule none can, and only one item is in both lists.
+- Of the rule's 50, 36 had ten auctions or more, and 8 were worth less than a silver.
+- The median was tried and is worse: it jumps when the balance between two price groups tips, while nothing a buyer would pay has changed.
 
 ### 2. An item is one row
 
@@ -50,7 +56,7 @@ It is what someone can act on at the auction house, and it is different every da
 ### 6. Categories are Blizzard's item classes
 
 - Class and subclass come from the item details of [ADR-005](005-item-details.md), in the order of the in-game auction house. Blizzard names one-handed and two-handed weapons the same, so we add the hands.
-- About a third of the items have no details. They are in every list, and "No category" lists them alone. When a filter needs a fact an item lacks, the page says how many items it left out.
+- About four in ten listed items have no record at Blizzard, so no details. They are in every list, and "No category" lists them alone. When a filter needs a fact an item lacks, the page says how many items it left out.
 - Without any details the category and level filters are not shown.
 
 ### 7. The view is the URL
@@ -70,4 +76,5 @@ On 2026-12-22 in a dev pod, with made-up data of real size (27,900 variants, 81,
 
 ## Open
 
-- Whether three and five are the right numbers after a week of real changes.
+- Whether three and five are the right numbers after a week of real day-to-day changes. Asking for ten auctions would remove the flips above and rank about 1,700 fewer items.
+- Uploaded scans have their own list (`src=scan`), without filters or change. They stay out of the comparison, partial ones above all ([ADR-008](008-export-uploads-and-records.md)).
