@@ -371,7 +371,7 @@ describe("upload links and limits", () => {
 
   it("work once, for the person they were made for", async () => {
     const link = await createUploadLink(pg.db, { userId: ben, market });
-    expect(await findUploadLink(pg.db, link.token)).toEqual({ userId: ben });
+    expect(await findUploadLink(pg.db, link.token)).toEqual({ userId: ben, marketSlug: market, expiresAt: link.expiresAt });
     const tries = await Promise.allSettled([claimUploadLink(pg.db, link.token), claimUploadLink(pg.db, link.token)]);
     expect(tries.map((t) => t.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(await notStarted(() => findUploadLink(pg.db, link.token))).toBe("bad_link");
@@ -381,6 +381,13 @@ describe("upload links and limits", () => {
     expect(done).toMatchObject({ status: "stored", via: "link" });
     expect(await getUpload(pg.db, { userId: ann, id: link.id })).toBeNull();
     expect(await getUpload(pg.db, { userId: ben, id: link.id })).toMatchObject({ status: "stored" });
+  });
+
+  it("are told apart from links this site never made", async () => {
+    const link = await createUploadLink(pg.db, { userId: ben, market });
+    await claimUploadLink(pg.db, link.token);
+    await expect(findUploadLink(pg.db, link.token)).rejects.toMatchObject({ code: "bad_link", known: true });
+    await expect(findUploadLink(pg.db, "a".repeat(43))).rejects.toMatchObject({ code: "bad_link", known: false });
   });
 
   it("expire, and only their hash is stored", async () => {

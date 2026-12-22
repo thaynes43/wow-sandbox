@@ -70,6 +70,7 @@ export function registerUploadTools(server: McpServer, db: Database): void {
       description: [
         "Creates a one-time link for sending one Auctioneer export (the file Auc-ScanData.lua) as the signed-in user. The link works once and for a few minutes.",
         `Send the file itself as the request body with PUT or POST, plain or gzip-compressed, at most ${EXPORT_LIMITS.bodyBytes / 1e6} MB. Never paste the file into a tool call.`,
+        "Before a large file, GET the link: it says at once whether the link works and does not use it up.",
         "The file is at WTF/Account/<account>/SavedVariables/Auc-ScanData.lua in the game folder. The game writes it at logout or /reload.",
         FULL_SCAN_TIP,
         "Ask the user which market the scan is from if you are not sure: the file usually cannot tell, and a scan under the wrong market spoils its history.",
@@ -98,6 +99,7 @@ export function registerUploadTools(server: McpServer, db: Database): void {
           method: "PUT",
           expiresAt: link.expiresAt.toISOString(),
           market: link.market.slug,
+          check: `curl -sS "${url}"`,
           examples: {
             macOrLinux: `gzip -c Auc-ScanData.lua | curl -sS -T - "${url}"`,
             windows: `curl.exe -sS -T Auc-ScanData.lua "${url}"`,

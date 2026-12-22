@@ -54,6 +54,8 @@ export class UploadNotStarted extends Error {
   constructor(
     readonly code: "busy" | "too_many" | "unknown_market" | "bad_link",
     message: string,
+    /** False for a link this site never made: its sender is a stranger. */
+    readonly known = true,
   ) {
     super(message);
     this.name = "UploadNotStarted";
@@ -151,15 +153,16 @@ export async function createUploadLink(
 
 const BAD_LINK = "This upload link is wrong, used or expired. Ask for a new one.";
 
-/** Whose link it is, without spending it. */
-export async function findUploadLink(db: Database, token: string): Promise<{ userId: string }> {
+/** Whose link it is and for what, without spending it. */
+export async function findUploadLink(db: Database, token: string): Promise<{ userId: string; marketSlug: string; expiresAt: Date }> {
   const result = /^[\w-]{43}$/.test(token)
     ? await db.execute(sql`
-        SELECT user_id FROM auctions.uploads
-         WHERE link_hash = ${hash(token)} AND status = 'waiting' AND link_expires_at > now()`)
+        SELECT user_id, market_slug, link_expires_at, (status = 'waiting' AND link_expires_at > now()) AS usable
+          FROM auctions.uploads WHERE link_hash = ${hash(token)}`)
     : { rows: [] as Record<string, unknown>[] };
-  if (!result.rows[0]) throw new UploadNotStarted("bad_link", BAD_LINK);
-  return { userId: String(result.rows[0].user_id) };
+  const row = result.rows[0];
+  if (!row?.usable) throw new UploadNotStarted("bad_link", BAD_LINK, row !== undefined);
+  return { userId: String(row.user_id), marketSlug: String(row.market_slug), expiresAt: new Date(row.link_expires_at as string) };
 }
 
 /** Spends the link. Of two requests with the same link, one gets it. */
