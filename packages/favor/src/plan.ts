@@ -323,12 +323,14 @@ export function planFavor(request: PlanRequest, prices: readonly ItemPriceLevels
   };
 
   const plan = view(outcome.simplest);
+  // Quest favor the target left out can still cover it, so the balance decides.
+  const short = plan.favorLeft < 0;
   const extraCost = outcome.simplest.cost - outcome.cheapest.cost;
   return {
     ...result,
-    status: plan.favorLeft < 0 ? "short" : "ready",
+    status: short ? "short" : "ready",
     favorReachable: Math.min(favorToEarn, plan.favorFromCrates + plan.favorFromFirstCrates),
-    moreMayBeListed,
+    moreMayBeListed: short && moreMayBeListed,
     plan,
     cheapest: extraCost >= WORTH_SHOWING_COPPER ? view(outcome.cheapest) : null,
     extraCost,

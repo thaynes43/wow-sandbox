@@ -166,6 +166,10 @@ describe("what cannot be bought", () => {
     it("is not mentioned when the plan covers everything", () => {
       const ready = planFavor(want([BELT]), [capped(INGOTS), listed(COPPER, [[1, 50_000]])]);
       expect(ready).toMatchObject({ status: "ready", moreMayBeListed: false });
+      // 500 linen fill 12 crates for 60 favor, short of the 70 aimed for, but
+      // twelve crates also bring the second quest: 60 + 50 + 25 covers 120.
+      const withQuests = planFavor({ faction: "alliance", rewards: [], favor: 120, firstCrates: true }, [listed(TEXTILES, [[1, 900]]), capped(LINEN)]);
+      expect(withQuests).toMatchObject({ status: "ready", moreMayBeListed: false, plan: { favorFromCrates: 60, favorFromFirstCrates: 75, favorLeft: 15 } });
     });
   });
 
