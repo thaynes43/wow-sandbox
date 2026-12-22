@@ -339,6 +339,12 @@ export async function removeUpload(db: Database, input: { userId: string; id: st
   });
 }
 
+/** For the remove-uploads job, which is told an address. */
+export async function findPersonByEmail(db: Database, email: string): Promise<string | null> {
+  const result = await db.execute(sql`SELECT id FROM public.users WHERE lower(email) = lower(${email})`);
+  return (result.rows[0]?.id as string | undefined) ?? null;
+}
+
 /** Everything one person uploaded, gone: scans, prices and the names only they gave. */
 export async function removeUploadsOf(
   db: Database,

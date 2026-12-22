@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { users } from "@wow/db";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
-import { ensureMarket, storeNames, writeSnapshot } from "../feed/store.js";
+import { ensureMarket, storeItems, writeSnapshot } from "../feed/store.js";
 import { getItemOverview } from "../blizzard-queries.js";
 import { getLatestPriceLevels } from "../price-levels.js";
 import { findMarket, getItemHistory, getItemPrices, getLatestScan } from "../queries.js";
@@ -17,6 +17,7 @@ import { asBytes, fakeExport, fakeMarket, type FakeHouse, type FakeListing } fro
 import {
   claimUploadLink,
   createUploadLink,
+  findPersonByEmail,
   findUploadLink,
   getUpload,
   lastUploadMarket,
@@ -259,6 +260,9 @@ describe("the comparison with Blizzard", () => {
 });
 
 describe("names from uploads", () => {
+  /** Names as the feed stores them from Blizzard. */
+  const blizzardNames = (names: { itemId: number; name: string }[]) =>
+    storeItems(pg.db, names.map((n) => ({ ...n, found: true, quality: 1, category: null, details: null })));
   const at = (i: number) => NOW - 20 * HOUR + i * HOUR;
   const nameOf = async (id: number) => (await getItemOverview(pg.db, id, null))?.name;
   const say = (i: number, user: string, name: string, itemId = 900_005) =>
@@ -285,7 +289,7 @@ describe("names from uploads", () => {
   });
 
   it("believes Blizzard's live name over an upload's, and copies neither into the other", async () => {
-    await storeNames(pg.db, [{ itemId: 900_005, found: true, name: "Proper Kettle", quality: 2 }]);
+    await blizzardNames([{ itemId: 900_005, name: "Proper Kettle" }]);
     await say(0, ann, "Fake Kettle");
     expect(await nameOf(900_005)).toBe("Proper Kettle");
     expect((await pg.db.execute(sql`SELECT id FROM auctions.items WHERE id = 900005`)).rows).toEqual([]);
@@ -295,7 +299,7 @@ describe("names from uploads", () => {
   it("takes no names from an upload that contradicts many known ones", async () => {
     const goods = (suffix: string): FakeListing[] =>
       Array.from({ length: 60 }, (_, i) => ({ itemId: 900_100 + i, name: `Good ${"abcdefghij"[i % 10]}${"klmnop"[Math.floor(i / 10)]} ${suffix}`, buyout: 50, seen: at(0) }));
-    await storeNames(pg.db, goods("right").slice(0, 30).map((g) => ({ itemId: g.itemId, found: true, name: g.name, quality: 1 })));
+    await blizzardNames(goods("right").slice(0, 30));
     const result = await upload([houseAt(at(0), [...filler(at(0)), ...goods("anders")])]);
     expect(result).toMatchObject({ status: "stored", namesAdded: 0 });
     expect(await count("auctions.items")).toBe(0);
@@ -337,6 +341,8 @@ describe("taking uploads back", () => {
     await send(0, ann, "Bad Name", "of Badness");
     await send(1, ben, "Good Name", "of the Heron");
     expect((await getItemOverview(pg.db, 900_005, null))!.name).toBe("Bad Name");
+    expect(await findPersonByEmail(pg.db, "Ann@Example.test")).toBe(ann);
+    expect(await findPersonByEmail(pg.db, "nobody@example.test")).toBeNull();
     expect(await removeUploadsOf(pg.db, { userId: ann, dryRun: true })).toEqual({ scans: 1, names: 3 });
     expect(await count("auctions.scans")).toBe(2);
     await removeUploadsOf(pg.db, { userId: ann, dryRun: false });
