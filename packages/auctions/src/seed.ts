@@ -94,6 +94,15 @@ export const SEED_ITEMS: SeedItem[] = [
   { id: 248688, name: "Waylaid Crate: Journeyman Textiles", quality: 1, base: 700, stack: true },
   { id: 248698, name: "Waylaid Crate: Artisan Textiles", quality: 1, base: 1_100, stack: true },
   { id: 248711, name: "Waylaid Crate: Artisan Fabrics", quality: 2, base: 3_900, stack: true },
+  // A few crafted goods, so the Crafting page has margins to show.
+  { id: 4305, name: "Bolt of Silk Cloth", quality: 1, base: 590, stack: true },
+  { id: 14048, name: "Bolt of Runecloth", quality: 1, base: 1_640, stack: true },
+  { id: 14046, name: "Runecloth Bag", quality: 1, base: 21_500, stack: true },
+  { id: 13856, name: "Runecloth Belt", quality: 2, base: 9_800, stack: true },
+  { id: 13863, name: "Runecloth Gloves", quality: 2, base: 88_000, stack: false },
+  { id: 2455, name: "Minor Mana Potion", quality: 1, base: 95, stack: true },
+  { id: 5997, name: "Elixir of Minor Defense", quality: 1, base: 40, stack: true },
+  { id: 3827, name: "Mana Potion", quality: 1, base: 900, stack: true },
 ];
 
 /** Deterministic pseudo-random numbers (mulberry32), so every seed run matches. */

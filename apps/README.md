@@ -14,6 +14,7 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/auctions/items/<id>` | An item's latest price per variant, scan age, history chart and scans |
 | `/auctions/items/<id>/details` | What an item does, as JSON for the item card ([ADR-005](../docs/adr/005-item-details.md)); signed-in people only |
 | `/favor` | Pick Merchant's Favor rewards, get what to buy, fill and hand in ([ADR-004](../docs/adr/004-merchants-favor-planner.md)). The choice is in the URL |
+| `/crafting` | A profession's recipes with material cost, selling price and margin ([ADR-007](../docs/adr/007-recipes-and-crafting-margins.md)). The choice is in the URL |
 | `/api/auth/*` | Better Auth (the Authentik callback is `/api/auth/callback/authentik`) |
 | `/oauth/*`, `/.well-known/*` | The authorization server MCP clients sign in through |
 | `/api/health` | Liveness |
@@ -33,6 +34,10 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | `favor_list_rewards` | What Merchant's Favor buys and what it does, with cost, needs, materials and sources, at most 100 |
 | `favor_list_crates` | The Waylaid Crates, what fills them and what they give |
 | `favor_plan` | The same plan as the page: what to buy, fill and hand in for chosen rewards |
+| `crafting_list_professions` | The professions, how many recipes each has, and the recipe data's sources |
+| `crafting_search_recipes` | Recipes by words, profession and skill, at most 50 |
+| `crafting_margins` | A profession's recipes with cost, selling price and margin, at most 50 a call |
+| `crafting_price_recipe` | One recipe down to where each material comes from |
 
 All prices are asking prices in copper, not sales. Results built on seed data say `sampleData: true`.
 

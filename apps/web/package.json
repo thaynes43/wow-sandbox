@@ -13,6 +13,7 @@
   "dependencies": {
     "@wow/auctions": "workspace:*",
     "@wow/auth": "workspace:*",
+    "@wow/crafting": "workspace:*",
     "@wow/db": "workspace:*",
     "@wow/favor": "workspace:*",
     "@wow/oauth": "workspace:*",

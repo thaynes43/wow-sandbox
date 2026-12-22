@@ -13,8 +13,9 @@ World of Warcraft Forever tools: one site with an MCP server, plus addons. Layou
 - What an item does comes from Blizzard's record (ADR-005), never from memory and never a guess. Blizzard's text is shown as text, not HTML. A section whose items nobody may have listed adds their ids in `apps/jobs/src/scripts/feed.ts`.
 - Access fails closed (ADR-002): only a verified `groups` claim containing `AUTH_ALLOWED_GROUP` gets in, on the web and through MCP. Do not add a default group, a local login or a path that creates a session without the gate.
 - `tools/fake-oidc` is for tests and `pnpm dev` only. Never import it from app or package runtime code.
-- Site-wide code (`packages/site`, `db`, `auth`, `oauth`, the web layout) never imports a tool's package. A tool keeps its tables in its own Postgres schema and prefixes its MCP tools with its section (`auctions_`, `favor_`).
+- Site-wide code (`packages/site`, `db`, `auth`, `oauth`, the web layout) never imports a tool's package. A tool keeps its tables in its own Postgres schema and prefixes its MCP tools with its section (`auctions_`, `favor_`, `crafting_`).
 - Game facts about Merchant's Favor live in `packages/favor/src/data`, each with sources, a check date and a status (ADR-004). Change a number only with a source about WoW Forever; Season of Discovery looks similar and is a different game. Mark what sources do not settle as `unconfirmed`.
+- Recipes live in `packages/crafting/src/data/recipes.json`, written by `pnpm --filter @wow/crafting import-recipes` (ADR-007). Never edit it by hand: put a correction in `checked.ts` and import again. Do not copy GPL or all-rights-reserved addon data into this repo.
 - Every MCP tool and query result is bounded.
 - Prices are asking prices in copper. Pages and tools say so and never call them sales.
 - Record a decision that others must follow as a new file in `docs/adr/`.

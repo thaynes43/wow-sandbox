@@ -17,4 +17,9 @@ export const SECTIONS: Section[] = [
     title: "Merchant's Favor",
     description: "Pick recipes and rewards, get the crates and materials to buy for them.",
   },
+  {
+    href: "/crafting",
+    title: "Crafting",
+    description: "What a profession's recipes cost to make and what they sell for.",
+  },
 ];
