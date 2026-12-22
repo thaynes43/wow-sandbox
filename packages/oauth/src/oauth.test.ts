@@ -105,9 +105,10 @@ describe("authorization", () => {
   });
 
   it("offers each kind of writing as a scope of its own, never as a default, and names it on the consent screen", async () => {
-    expect(protectedResourceMetadata().scopes_supported).toEqual(["read", "upload", "professions", "offline_access"]);
+    expect(protectedResourceMetadata().scopes_supported).toEqual(["read", "upload", "professions", "watchlist", "offline_access"]);
     expect(SCOPE_DESCRIPTIONS.upload).toMatch(/upload files .* in your name/i);
     expect(SCOPE_DESCRIPTIONS.professions).toMatch(/change your saved professions/i);
+    expect(SCOPE_DESCRIPTIONS.watchlist).toMatch(/change your watchlist/i);
     expect(DEFAULT_SCOPES).toEqual(["read"]);
   });
 

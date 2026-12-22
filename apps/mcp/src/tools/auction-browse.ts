@@ -35,7 +35,7 @@ const SORTS = {
 } as const satisfies Record<string, BrowseSort>;
 type SortName = keyof typeof SORTS;
 
-const QUALITIES = ["poor", "common", "uncommon", "rare", "epic", "legendary"] as const;
+export const QUALITIES = ["poor", "common", "uncommon", "rare", "epic", "legendary"] as const;
 
 const NOTE = `Asking prices per unit in copper (1g = 100s = 10000c), not sale prices, from Blizzard's auction API (say "Source: Blizzard"). One entry per item: lowest and median cover all its variants. change and belowMedianPercent count auctions, not units, so one odd listing cannot move them: they go by the third-cheapest auction of the most listed variant, now against the compared data and against its middle auction. They are null with fewer than ${RANKING.minAuctions} auctions, and items with that few come last in a price order.`;
 
@@ -45,7 +45,7 @@ const NO_COMPARISON =
 const plain = (text: string) => text.toLowerCase().replace(/[^a-z]+/g, " ").trim().replace(/s\b/g, "");
 
 /** A category by its name or a subcategory's, or a message listing the valid ones. */
-function findCategory(categories: AuctionCategory[], category?: string, subcategory?: string): CategoryFilter | null | { error: string } {
+export function findCategory(categories: AuctionCategory[], category?: string, subcategory?: string): CategoryFilter | null | { error: string } {
   if (category === undefined && subcategory === undefined) return null;
   if (category !== undefined && plain(category) === "none") return "none";
   if (categories.length === 0) return { error: "No item categories are known yet. Leave category out, or search by name." };

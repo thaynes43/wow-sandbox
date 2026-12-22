@@ -21,6 +21,8 @@ World of Warcraft Forever tools: one site with an MCP server, plus addons. Layou
 - What an item is called, its quality and its category come from `packages/auctions/src/item-facts.ts` (ADR-011). Use its fragments in every query that shows an item; never join the name tables yourself.
 - The item lists in `packages/db/reference` are written by `pnpm --filter @wow/game-data import-items`, never by hand. For a new game build run it first, then `import-recipes`.
 - Every MCP tool and query result is bounded.
+- What an item usually asks comes from `packages/auctions/src/usual-prices.ts`, and what a deal is from `packages/auctions/src/deals/rule.ts` (ADR-010). Do not work out either a second time elsewhere.
+- A person's own data (watchlist, professions, uploads) is read and written with the user id of the session or token, never one from a request.
 - Prices are asking prices in copper. Pages and tools say so and never call them sales.
 - Record a decision that others must follow as a new file in `docs/adr/`.
 - Work is tracked in OpenProject, project `haynes-engineering`, saga 1365. Do not keep a second backlog here.

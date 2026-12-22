@@ -1,10 +1,13 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
+import { buildDeals } from "../deals/build.js";
 import { parseItem, type ItemResult } from "../feed/items.js";
 import { ensureMarket, storeItems, writeSnapshot } from "../feed/store.js";
 import { Summarizer, type Summary } from "../feed/summarize.js";
 import { SEED_ITEMS } from "../seed.js";
 import { itemRecord } from "./item-record.js";
+
+export * from "./listings.js";
 
 // A made-up auction house of real size, for tests, measurements and `pnpm dev`
 // only (exported as @wow/auctions/testing/market, never imported by the app). Its
@@ -155,18 +158,22 @@ export interface MadeUpMarket {
  * Writes the market with the feed's own writer: one snapshot for each entry of
  * `hoursAgo` (oldest first), and the names Blizzard would know. Without
  * writeMadeUpDetails() the items have no category yet, as after a release.
+ * `days` puts that many older days before them, copies of the oldest snapshot,
+ * so that items have a usual price; the newest snapshot's deals follow.
  */
 export async function writeMadeUpMarket(
   db: Database,
-  options: { hoursAgo?: number[]; count?: number; now?: number } = {},
+  options: { hoursAgo?: number[]; count?: number; now?: number; days?: number } = {},
 ): Promise<MadeUpMarket> {
   const now = options.now ?? Date.now();
   const items = madeUpItems(options.count);
   const marketId = await ensureMarket(db, { slug: "us-normal-alliance", region: "us", ruleset: "normal", rulesetId: 2, faction: "alliance", houseId: 4001 });
   const snapshots: number[] = [];
-  for (const hoursAgo of options.hoursAgo ?? [24.6, 0.6]) {
+  const hours = options.hoursAgo ?? [24.6, 0.6];
+  let summary!: Summary;
+  for (const hoursAgo of hours) {
     const dataAt = new Date(now - hoursAgo * HOUR);
-    const summary = madeUpSummary(items, Math.round((now - hoursAgo * HOUR) / HOUR) % 1000);
+    summary = madeUpSummary(items, Math.round((now - hoursAgo * HOUR) / HOUR) % 1000);
     snapshots.push(
       await writeSnapshot(db, {
         marketId,
@@ -182,6 +189,8 @@ export async function writeMadeUpMarket(
       }),
     );
   }
+  if (options.days) await padHistory(db, snapshots[0]!, Array.from({ length: options.days }, (_, i) => hours[0]! + (i + 1) * 24));
+  if (snapshots.length > 0) await buildDeals(db, { snapshotId: snapshots.at(-1)!, levels: summary.levels });
   await storeNew(
     db,
     items.map(({ id, name, quality }) => ({ itemId: id, found: name !== null, name, quality: name ? quality : null, category: null, details: null })),
@@ -207,6 +216,7 @@ export async function writeMadeUpDetails(db: Database, items: readonly MadeUpIte
               slot: i.inventoryType === "NON_EQUIP" ? undefined : [i.inventoryType, i.inventoryType === "CHEST" ? "Chest" : i.inventoryType === "BAG" ? "Bag" : "One-Hand"],
               level: i.itemLevel,
               requiredLevel: i.requiredLevel,
+              sell: Math.max(1, Math.round(i.base / 5)),
             }),
           ),
     ),

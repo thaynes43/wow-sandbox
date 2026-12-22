@@ -82,7 +82,7 @@ export interface NewSnapshot {
   commodityCount: number;
   skippedCount: number;
   rows: PriceRow[];
-  levels: LevelRow[];
+  levels: Omit<LevelRow, "auctions">[];
 }
 
 async function insertChunks<T>(

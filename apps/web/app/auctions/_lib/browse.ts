@@ -12,19 +12,32 @@ import { moneyInput, parseMoney } from "@wow/auctions/money";
 //   sort=price | -price      name, price, median, listed, change, gap; "-" is descending
 //   page=3
 //   m=us-normal-horde        the market
+// The deals page (/auctions/deals) shares all of this, sorts by gain, off,
+// price, cost and name, and adds:
+//   kind=usual | rest | vendor  what the deal is measured against
+//   mingain=5g maxcost=20g      of the whole lot
 // Anything malformed is dropped, never an error page. No server imports: the
 // form uses this in the browser.
 
 export const SORT_KEYS = ["name", "price", "median", "listed", "change", "gap"] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
-export interface Sort {
-  by: SortKey;
+export const DEAL_SORT_KEYS = ["gain", "off", "price", "cost", "name"] as const;
+export type DealSortKey = (typeof DEAL_SORT_KEYS)[number];
+export interface Sort<K extends string = SortKey> {
+  by: K;
   descending: boolean;
 }
 
+export const KINDS = [
+  { value: "usual", label: "Below usual price" },
+  { value: "rest", label: "Below other listings" },
+  { value: "vendor", label: "Below vendor price" },
+] as const;
+export type Kind = (typeof KINDS)[number]["value"];
+
 export type Category = { classId: number; subclassId: number | null } | "none";
 
-export interface View {
+export interface View<K extends string = SortKey> {
   q: string;
   category: Category | null;
   qualities: number[];
@@ -34,8 +47,12 @@ export interface View {
   maxPrice: number | null;
   minListed: number | null;
   minChange: number | null;
+  /** The next three filter deals only. */
+  kind: Kind | null;
+  minGain: number | null;
+  maxCost: number | null;
   /** Null when the URL names none: the page picks its first view. */
-  sort: Sort | null;
+  sort: Sort<K> | null;
   page: number;
 }
 
@@ -50,6 +67,17 @@ export const SORT_OPTIONS: { value: string; label: string; needsComparison?: tru
   { value: "-price", label: "Lowest price, dear first" },
   { value: "median", label: "Median, cheap first" },
   { value: "-median", label: "Median, dear first" },
+  { value: "name", label: "Name, A to Z" },
+  { value: "-name", label: "Name, Z to A" },
+];
+
+export const DEAL_SORT_OPTIONS: { value: string; label: string }[] = [
+  { value: "-gain", label: "Most to gain" },
+  { value: "-off", label: "Furthest below its worth" },
+  { value: "cost", label: "Cheapest to buy" },
+  { value: "-cost", label: "Dearest to buy" },
+  { value: "price", label: "Price, cheap first" },
+  { value: "-price", label: "Price, dear first" },
   { value: "name", label: "Name, A to Z" },
   { value: "-name", label: "Name, Z to A" },
 ];
@@ -81,18 +109,20 @@ function parseCategory(text: string): Category | null {
   return match ? { classId: Number(match[1]), subclassId: match[2] === undefined ? null : Number(match[2]) } : null;
 }
 
-export function parseSort(text: string): Sort | null {
+function parseSort<K extends string>(text: string, keys: readonly K[]): Sort<K> | null {
   const descending = text.startsWith("-");
-  const by = (descending ? text.slice(1) : text) as SortKey;
-  return SORT_KEYS.includes(by) ? { by, descending } : null;
+  const by = (descending ? text.slice(1) : text) as K;
+  return keys.includes(by) ? { by, descending } : null;
 }
 
-export const sortValue = (sort: Sort): string => `${sort.descending ? "-" : ""}${sort.by}`;
+export const sortValue = (sort: Sort<string>): string => `${sort.descending ? "-" : ""}${sort.by}`;
 
 export const categoryValue = (category: Category): string =>
   category === "none" ? "none" : category.subclassId === null ? `${category.classId}` : `${category.classId}.${category.subclassId}`;
 
-export function parseView(params: Params): View {
+export function parseView(params: Params): View;
+export function parseView<K extends string>(params: Params, sorts: readonly K[]): View<K>;
+export function parseView(params: Params, sorts: readonly string[] = SORT_KEYS): View<string> {
   // The form without script sends quality=2&quality=3; links use quality=2,3.
   const qualityText = Array.isArray(params.quality) ? params.quality.join(",") : (params.quality ?? "");
   const qualities = [...new Set(qualityText.split(",").filter((part) => /^\d$/.test(part.trim())).map(Number))].filter((id) => id <= 7).sort();
@@ -106,13 +136,16 @@ export function parseView(params: Params): View {
     maxPrice: parseMoney(one(params.maxprice)),
     minListed: positive(params.minlisted, 1_000_000),
     minChange: positive(params.minchange, 1000),
-    sort: parseSort(one(params.sort)),
+    kind: KINDS.find((kind) => kind.value === one(params.kind))?.value ?? null,
+    minGain: parseMoney(one(params.mingain)) || null,
+    maxCost: parseMoney(one(params.maxcost)) || null,
+    sort: parseSort(one(params.sort), sorts),
     page: Math.max(1, whole(params.page, 1000) ?? 1),
   };
 }
 
 /** The query string of a view, "" for the plain page. Commas stay readable. */
-export function viewQuery(view: View, market?: string): string {
+export function viewQuery(view: View<string>, market?: string): string {
   const parts: string[] = [];
   const add = (key: string, value: string | number | null) => {
     if (value !== null && value !== "") parts.push(`${key}=${encodeURIComponent(value).replaceAll("%2C", ",")}`);
@@ -127,13 +160,16 @@ export function viewQuery(view: View, market?: string): string {
   add("maxprice", view.maxPrice === null ? null : moneyInput(view.maxPrice));
   add("minlisted", view.minListed);
   add("minchange", view.minChange);
+  add("kind", view.kind);
+  add("mingain", view.minGain === null ? null : moneyInput(view.minGain));
+  add("maxcost", view.maxCost === null ? null : moneyInput(view.maxCost));
   add("sort", view.sort ? sortValue(view.sort) : null);
   if (view.page > 1) add("page", view.page);
   return parts.length ? `?${parts.join("&")}` : "";
 }
 
 /** Filters in the panel, without the search box. */
-export function filterCount(view: View): number {
+export function filterCount(view: View<string>): number {
   return [
     view.category,
     view.qualities.length || null,
@@ -141,6 +177,9 @@ export function filterCount(view: View): number {
     view.minPrice ?? view.maxPrice,
     view.minListed,
     view.minChange,
+    view.kind,
+    view.minGain,
+    view.maxCost,
   ].filter((v) => v !== null).length;
 }
 
@@ -153,6 +192,9 @@ export const NO_FILTERS = {
   maxPrice: null,
   minListed: null,
   minChange: null,
+  kind: null,
+  minGain: null,
+  maxCost: null,
 } satisfies Partial<View>;
 
 /** Which page numbers a pager shows: the ends, the current page and its neighbours; null is a gap. */

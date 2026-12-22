@@ -30,6 +30,7 @@ describe("migrate", () => {
       "0006_auction_browser.sql",
       "0008_export_uploads.sql",
       "0009_crafting_professions.sql",
+      "0010_deals_and_watchlist.sql",
       "0011_game_items.sql",
     ]);
     expect(first.loaded).toEqual(["auctions.game_item_categories.tsv", "auctions.game_items.tsv", "auctions.game_suffixes.tsv"]);
@@ -44,11 +45,13 @@ describe("migrate", () => {
        ORDER BY 1, 2`);
     const bySchema = (schema: string) => rows.rows.filter((r) => r.table_schema === schema).map((r) => r.table_name);
     expect(bySchema("auctions")).toEqual([
+      "api_deals",
       "api_item_names",
       "api_item_prices",
       "api_item_totals",
       "api_price_levels",
       "api_snapshots",
+      "api_watch_seen",
       "game_item_categories",
       "game_items",
       "game_suffixes",
@@ -60,6 +63,7 @@ describe("migrate", () => {
       "scan_price_levels",
       "scans",
       "uploads",
+      "watches",
     ]);
     expect(bySchema("crafting")).toEqual(["known_recipes", "professions"]);
     expect(bySchema("public").some((name) => /scan|profession|recipe/.test(String(name)))).toBe(false);

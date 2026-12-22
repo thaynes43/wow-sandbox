@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterCount, NO_FILTERS, pagerNumbers, parseView, viewQuery } from "./browse";
+import { DEAL_SORT_KEYS, filterCount, NO_FILTERS, pagerNumbers, parseView, viewQuery } from "./browse";
 
 describe("the view in the URL", () => {
   it("reads every filter and writes the same URL back", () => {
@@ -17,11 +17,25 @@ describe("the view in the URL", () => {
       maxPrice: 50_000,
       minListed: 20,
       minChange: 10,
+      kind: null,
+      minGain: null,
+      maxCost: null,
       sort: { by: "gap", descending: true },
       page: 3,
     });
     expect(viewQuery(view, "us-normal-alliance")).toBe(query);
     expect(filterCount(view)).toBe(6);
+  });
+
+  it("reads the deals' own filters and orders, and only on their page", () => {
+    const query = "?q=ring&kind=vendor&mingain=5g&maxcost=20g&sort=-gain";
+    const params = Object.fromEntries(new URLSearchParams(query));
+    const view = parseView(params, DEAL_SORT_KEYS);
+    expect(view).toMatchObject({ kind: "vendor", minGain: 50_000, maxCost: 200_000, sort: { by: "gain", descending: true } });
+    expect(viewQuery(view)).toBe(query);
+    expect(filterCount(view)).toBe(3);
+    expect(parseView(params).sort).toBeNull();
+    expect(parseView({ sort: "gap", kind: "steal", mingain: "0", maxcost: "much" }, DEAL_SORT_KEYS)).toMatchObject({ sort: null, kind: null, minGain: null, maxCost: null });
   });
 
   it("is empty for the plain page", () => {

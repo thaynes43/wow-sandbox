@@ -36,7 +36,7 @@ export async function readPrices(db: Pick<Database, "transaction">, marketId: nu
         const found = await getLatestPriceLevels(tx, batch);
         levels.push(...found);
         for (const c of await getLatestListingCounts(tx, batch)) if (c.suffixId === 0) auctions.set(c.itemId, c.auctions);
-        if (withUsual && found[0]) for (const [id, price] of await getUsualPrices(tx, { ...batch, source: found[0].source })) usual.set(id, price);
+        if (withUsual) for (const u of await getUsualPrices(tx, batch)) if (u.suffixId === 0) usual.set(u.itemId, u.unitPrice);
       }
       return { levels, auctions, ...(withUsual ? { usual } : {}) };
     },

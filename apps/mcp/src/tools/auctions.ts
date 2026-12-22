@@ -12,8 +12,10 @@ import {
   getItemHistory,
   getItemOverview,
   getItemPrices,
+  getUsualPrices,
   listMarkets,
   searchItems,
+  USUAL_PRICE,
   variantLabel,
   type ItemDetailsResult,
   type MarketSummary,
@@ -150,7 +152,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
     "auctions_get_item_price",
     {
       title: "Get an item's latest price",
-      description: `An item's newest prices in one market, per variant (suffix id = bonus id): from Blizzard's newest data (lowest and median per-unit buyout, auctions, quantity, data time) and from the latest scan that listed it. \`details\` is the item's tooltip from Blizzard: type, stats, effects and needs, and for a recipe what it makes and its materials; a random bonus is not part of it. For an item Blizzard has no record of, \`details.known\` has its name, kind, slot and levels from other sources. ${PRICE_NOTE}`,
+      description: `An item's newest prices in one market, per variant (suffix id = bonus id): from Blizzard's newest data (lowest and median per-unit buyout, auctions, quantity, data time, and \`usual\`: the median of each day's lowest price over the last ${USUAL_PRICE.days} days, with how many of them it rests on) and from the latest scan that listed it. \`details\` is the item's tooltip from Blizzard: type, stats, effects and needs, and for a recipe what it makes and its materials; a random bonus is not part of it. For an item Blizzard has no record of, \`details.known\` has its name, kind, slot and levels from other sources. ${PRICE_NOTE}`,
       inputSchema: { itemId: itemIdArg, market: marketArg },
       annotations: READ_ONLY,
     },
@@ -159,12 +161,17 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
       if (!found) return fail(UNKNOWN_MARKET);
       const item = await getItemOverview(db, itemId, found.id);
       if (!item) return fail(`No item with id ${itemId}. Use auctions_search_items to find one.`);
-      const [details, blizzard, prices, scanItem] = await Promise.all([
+      const [details, blizzard, prices, scanItem, usual] = await Promise.all([
         findItemDetails(db, itemId),
         getBlizzardItemPrices(db, { itemId, marketId: found.id }),
         getItemPrices(db, { itemId, marketId: found.id }),
         getItem(db, itemId),
+        getUsualPrices(db, { marketId: found.id, itemIds: [itemId] }),
       ]);
+      const usualView = (suffixId: number) => {
+        const known = usual.find((u) => u.suffixId === suffixId);
+        return known ? { ...money(known.unitPrice), days: known.days } : null;
+      };
       mcpLog("tool", { name: "auctions_get_item_price", results: (blizzard?.variants.length ?? 0) + prices.length });
       return ok({
         item: itemRef(item),
@@ -183,6 +190,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
                 quantity: v.quantity,
                 minUnitBuyout: money(v.minUnitBuyout),
                 medianUnitBuyout: money(v.medianUnitBuyout),
+                usual: usualView(v.suffixId),
               })),
             }
           : null,

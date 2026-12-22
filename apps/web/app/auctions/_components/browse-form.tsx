@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { moneyInput, parseMoney } from "@wow/auctions/money";
-import { categoryValue, parseView, QUALITIES, sortValue, viewQuery, type Params, type Sort, type View } from "../_lib/browse";
+import { categoryValue, DEAL_SORT_KEYS, KINDS, parseView, QUALITIES, SORT_KEYS, sortValue, viewQuery, type Params, type Sort, type View } from "../_lib/browse";
 
-// Search, filters and sort order in one GET form. The URL is the only state:
+// Search, filters and sort order in one GET form, for every item and for the
+// deals. The URL is the only state:
 // with script a change goes straight to the new URL (selects and boxes at once,
 // typed fields on Enter or when left); without script Search submits the same.
 
@@ -18,11 +19,17 @@ export interface CategoryOption {
   label: string;
 }
 
+const LISTS = {
+  items: { path: "/auctions", sorts: SORT_KEYS },
+  deals: { path: "/auctions/deals", sorts: DEAL_SORT_KEYS },
+} as const;
+
 export interface BrowseFormProps {
+  list?: keyof typeof LISTS;
   market: string;
-  view: View;
+  view: View<string>;
   /** The order in force, also when the URL names none. */
-  sort: Sort;
+  sort: Sort<string>;
   sortOptions: { value: string; label: string }[];
   /** Empty while no item has a known category; the category and level filters are hidden then. */
   categories: CategoryOption[];
@@ -31,7 +38,8 @@ export interface BrowseFormProps {
   active: number;
 }
 
-export function BrowseForm({ market, view, sort, sortOptions, categories, canCompare, active }: BrowseFormProps) {
+export function BrowseForm({ list = "items", market, view, sort, sortOptions, categories, canCompare, active }: BrowseFormProps) {
+  const { path, sorts } = LISTS[list];
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(false);
@@ -62,21 +70,20 @@ export function BrowseForm({ market, view, sort, sortOptions, categories, canCom
     const params: Params = {};
     for (const key of new Set(data.keys())) params[key] = data.getAll(key).map(String);
     for (const [key, value] of Object.entries(params)) if (key !== "quality" && Array.isArray(value)) params[key] = value[0];
-    const next = parseView(params);
+    const next = parseView<string>(params, sorts);
     // A typed value that means nothing is marked, not silently dropped.
     const mark = (name: string, ok: boolean) => {
       const input = form.current?.elements.namedItem(name);
       if (input instanceof HTMLInputElement) input.ariaInvalid = ok || !input.value.trim() ? null : "true";
     };
-    mark("minprice", parseMoney(String(params.minprice ?? "")) !== null);
-    mark("maxprice", parseMoney(String(params.maxprice ?? "")) !== null);
+    for (const name of ["minprice", "maxprice", "mingain", "maxcost"]) mark(name, parseMoney(String(params[name] ?? "")) !== null);
     for (const name of ["minlevel", "maxlevel", "minlisted", "minchange"]) mark(name, /^\s*\d+\s*$/.test(String(params[name] ?? "")));
     // Leave the first view's own order out of the URL.
     if (view.sort === null && next.sort && sortValue(next.sort) === sortValue(sort)) next.sort = null;
     const query = viewQuery(next);
     if (query === asked.current) return;
     asked.current = query;
-    router.push(`/auctions${viewQuery(next, market)}`, { scroll: false });
+    router.push(`${path}${viewQuery(next, market)}`, { scroll: false });
   }
 
   function submit(event: FormEvent) {
@@ -87,7 +94,7 @@ export function BrowseForm({ market, view, sort, sortOptions, categories, canCom
   const typed = { onBlur: go, autoComplete: "off", className: field } as const;
 
   return (
-    <form ref={form} method="get" action="/auctions" role="search" onSubmit={submit} className="space-y-3">
+    <form ref={form} method="get" action={path} role="search" onSubmit={submit} className="space-y-3">
       <input type="hidden" name="m" value={market} />
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex w-full gap-2 sm:w-auto sm:flex-1">
@@ -140,7 +147,7 @@ export function BrowseForm({ market, view, sort, sortOptions, categories, canCom
 
       <div id="filters" className={`${open ? "grid" : "hidden"} grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end`} data-filters>
         {categories.length > 0 ? (
-          <Field label="Category" htmlFor="cat" className="col-span-2 sm:w-60">
+          <Field label="Category" htmlFor="cat" className={`col-span-2 ${list === "deals" ? "sm:w-48" : "sm:w-60"}`}>
             <select
               id="cat"
               name="cat"
@@ -158,11 +165,23 @@ export function BrowseForm({ market, view, sort, sortOptions, categories, canCom
             </select>
           </Field>
         ) : null}
+        {list === "deals" ? (
+          <Field label="Kind" htmlFor="kind" className="col-span-2 sm:w-48">
+            <select id="kind" name="kind" defaultValue={view.kind ?? ""} data-value={view.kind ?? ""} onChange={go} className={field}>
+              <option value="">All</option>
+              {KINDS.map((kind) => (
+                <option key={kind.value} value={kind.value}>
+                  {kind.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
         <fieldset className="col-span-2 min-w-0 sm:w-48">
-          <legend className={legend}>Lowest price</legend>
+          <legend className={legend}>{list === "deals" ? "Price" : "Lowest price"}</legend>
           <Range>
-            <input name="minprice" aria-label="Lowest price from" placeholder="50s" defaultValue={view.minPrice === null ? "" : moneyInput(view.minPrice)} maxLength={20} {...typed} />
-            <input name="maxprice" aria-label="Lowest price to" placeholder="5g" defaultValue={view.maxPrice === null ? "" : moneyInput(view.maxPrice)} maxLength={20} {...typed} />
+            <input name="minprice" aria-label="Price from" placeholder="50s" defaultValue={view.minPrice === null ? "" : moneyInput(view.minPrice)} maxLength={20} {...typed} />
+            <input name="maxprice" aria-label="Price to" placeholder="5g" defaultValue={view.maxPrice === null ? "" : moneyInput(view.maxPrice)} maxLength={20} {...typed} />
           </Range>
         </fieldset>
         {categories.length > 0 ? (
@@ -174,9 +193,20 @@ export function BrowseForm({ market, view, sort, sortOptions, categories, canCom
             </Range>
           </fieldset>
         ) : null}
-        <Field label="Listed, at least" htmlFor="minlisted" className="sm:w-28">
-          <input id="minlisted" name="minlisted" inputMode="numeric" defaultValue={view.minListed ?? ""} maxLength={7} {...typed} />
-        </Field>
+        {list === "deals" ? (
+          <>
+            <Field label="Gain, at least" htmlFor="mingain" className="sm:w-28">
+              <input id="mingain" name="mingain" placeholder="5g" defaultValue={view.minGain === null ? "" : moneyInput(view.minGain)} maxLength={20} {...typed} />
+            </Field>
+            <Field label="Costs, at most" htmlFor="maxcost" className="sm:w-24">
+              <input id="maxcost" name="maxcost" placeholder="20g" defaultValue={view.maxCost === null ? "" : moneyInput(view.maxCost)} maxLength={20} {...typed} />
+            </Field>
+          </>
+        ) : (
+          <Field label="Listed, at least" htmlFor="minlisted" className="sm:w-28">
+            <input id="minlisted" name="minlisted" inputMode="numeric" defaultValue={view.minListed ?? ""} maxLength={7} {...typed} />
+          </Field>
+        )}
         {canCompare ? (
           <Field label="Changed, at least %" htmlFor="minchange" className="sm:w-32">
             <input id="minchange" name="minchange" inputMode="numeric" defaultValue={view.minChange ?? ""} maxLength={4} {...typed} />

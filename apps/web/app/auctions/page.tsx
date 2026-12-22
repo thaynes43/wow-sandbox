@@ -7,13 +7,14 @@ import {
   listAuctionCategories,
   rankingRule,
   searchItems,
-  type AuctionCategory,
+  watchedItems,
   type MarketSummary,
 } from "@wow/auctions";
 import { formatCount, formatDateTime } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
+import { AuctionsNav } from "./_components/auctions-nav";
 import { BlizzardSource, ScanAge } from "./_components/badges";
-import { BrowseForm, type CategoryOption } from "./_components/browse-form";
+import { BrowseForm } from "./_components/browse-form";
 import { BrowseTable } from "./_components/browse-table";
 import { FilterChips } from "./_components/filter-chips";
 import { ItemName } from "./_components/item-name";
@@ -21,6 +22,8 @@ import { tip } from "./_components/item-tip";
 import { MarketSwitcher } from "./_components/market-switcher";
 import { Pager } from "./_components/pager";
 import { LatestScanTable, SearchResults } from "./_components/scan-tables";
+import { UnknownNote } from "./_components/unknown-note";
+import { categoryOptions } from "./_lib/categories";
 import { filterCount, parseView, SORT_OPTIONS, viewQuery, type Params, type Sort, type View } from "./_lib/browse";
 import { param, resolveMarket } from "./_lib/market";
 
@@ -38,7 +41,7 @@ export default async function AuctionsPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const view = parseView(params);
   const askedScans = param(params.src) === "scan";
-  await requireViewer(askedScans ? `/auctions?src=scan${view.q ? `&q=${encodeURIComponent(view.q)}` : ""}` : `/auctions${viewQuery(view, param(params.m))}`);
+  const viewer = await requireViewer(askedScans ? `/auctions?src=scan${view.q ? `&q=${encodeURIComponent(view.q)}` : ""}` : `/auctions${viewQuery(view, param(params.m))}`);
   const { market, markets } = await resolveMarket(param(params.m));
   const fromScans = market !== null && market.latestScanAt !== null && (market.latestBlizzardAt === null || askedScans);
 
@@ -53,13 +56,14 @@ export default async function AuctionsPage({ searchParams }: { searchParams: Pro
           {market ? <MarketSwitcher markets={markets.map((m) => ({ slug: m.slug, label: m.label }))} current={market.slug} /> : null}
         </div>
       </div>
+      {market?.latestBlizzardAt ? <AuctionsNav current="browse" market={market.slug} /> : null}
       {market?.latestBlizzardAt && market.latestScanAt ? <SourceNav market={market} fromScans={fromScans} /> : null}
       {!market ? (
         <p className="text-sm text-fg-2">No markets yet.</p>
       ) : fromScans ? (
         <Scans market={market} query={view.q} />
       ) : market.latestBlizzardAt ? (
-        <Browser market={market} view={view} />
+        <Browser market={market} view={view} userId={viewer.userId} />
       ) : (
         <p className="text-sm text-fg-2">No prices for this market yet.</p>
       )}
@@ -94,23 +98,11 @@ function SourceNav({ market, fromScans }: { market: MarketSummary; fromScans: bo
   );
 }
 
-function categoryOptions(categories: AuctionCategory[], uncategorized: number): CategoryOption[] {
-  if (categories.length === 0) return [];
-  return [
-    ...categories.flatMap((c) => [
-      { value: `${c.classId}`, label: `${c.name} (${formatCount(c.items)})` },
-      ...(c.subcategories.length > 1
-        ? c.subcategories.map((s) => ({ value: `${c.classId}.${s.subclassId}`, label: ` ${s.name} (${formatCount(s.items)})` }))
-        : []),
-    ]),
-    ...(uncategorized > 0 ? [{ value: "none", label: `No category (${formatCount(uncategorized)})` }] : []),
-  ];
-}
-
-async function Browser({ market, view: asked }: { market: MarketSummary; view: View }) {
-  const [comparison, { categories, uncategorized }] = await Promise.all([
+async function Browser({ market, view: asked, userId }: { market: MarketSummary; view: View; userId: string }) {
+  const [comparison, { categories, uncategorized }, watched] = await Promise.all([
     getNewestComparison(db, market.id),
     listAuctionCategories(db, market.id),
+    watchedItems(db, { userId, marketId: market.id }),
   ]);
   const canCompare = comparison !== null;
   // Without a comparison there is no change to sort or filter by.
@@ -165,23 +157,15 @@ async function Browser({ market, view: asked }: { market: MarketSummary; view: V
           <BrowseTable
             result={result}
             sort={sort}
-            itemHref={(row) => toItem(row.itemId, row.leadSuffixId)}
+            market={market.slug}
+            watched={watched}
+            itemHref={toItem}
             sortHref={(next) => link({ sort: next })}
           />
         ) : (
           <p className="text-sm text-fg-2">Nothing listed matches.</p>
         )}
-        {result.unknown > 0 ? (
-          <p className="text-sm text-fg-2">
-            {formatCount(result.unknown)} more {result.unknown === 1 ? "has" : "have"} no known {unknownFacts(view)}.
-            {view.category !== "none" && (view.category || view.minLevel !== null || view.maxLevel !== null) ? (
-              <>
-                {" "}
-                <Link href={link({ category: "none", minLevel: null, maxLevel: null })}>Show them</Link>
-              </>
-            ) : null}
-          </p>
-        ) : null}
+        <UnknownNote count={result.unknown} view={view} href={link({ category: "none", minLevel: null, maxLevel: null })} />
         <Pager page={result.page} pages={result.pages} href={(page) => link({ page })} />
         {result.rows.length > 0 ? (
           <p className="text-xs text-fg-3">
@@ -193,17 +177,6 @@ async function Browser({ market, view: asked }: { market: MarketSummary; view: V
       </section>
     </>
   );
-}
-
-/** The facts the filters need and some items lack: "category or level". */
-function unknownFacts(view: View): string {
-  return [
-    view.category && view.category !== "none" ? "category" : null,
-    view.minLevel !== null || view.maxLevel !== null ? "level" : null,
-    view.qualities.length > 0 ? "quality" : null,
-  ]
-    .filter(Boolean)
-    .join(" or ");
 }
 
 /** Items that match the search but are not on the auction house right now. */

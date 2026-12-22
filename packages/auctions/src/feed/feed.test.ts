@@ -115,7 +115,7 @@ const log: Log = (event, fields = {}) => events.push({ event, fields });
 
 async function run(
   overrides: Partial<{ minListings: number; minRatio: number; ratioGraceHours: number; nameBudget: number }> = {},
-  options: { wantedItems?: number[]; now?: () => Date } = {},
+  options: { wantedItems?: number[]; vendorSells?: Map<number, number>; now?: () => Date } = {},
 ) {
   const client = createBlizzardClient({ clientId: "id", clientSecret: "secret", fetch: fakeFetch(state) });
   return runFeed({
@@ -387,6 +387,40 @@ describe("a real, lasting drop", () => {
     expect((await run({ ratioGraceHours: 6 })).ok).toBe(false);
     state.lastModified = at(16);
     expect((await run({ ratioGraceHours: 6 })).ok).toBe(true);
+  });
+});
+
+describe("deals", () => {
+  /** A blade at 2g beside dozens at about 10g. */
+  const bargain = () => {
+    state.auctions = [...makeAuctions(3000, 100_000), { id: 1, item: { id: 900001 }, buyout: 20_000, quantity: 1 }];
+  };
+  const found = async () => (await pg.db.execute(sql`SELECT item_id, suffix_id, kind, units::int AS units FROM auctions.live_api_deals`)).rows;
+
+  it("are found after each snapshot", async () => {
+    bargain();
+    await run();
+    expect(await found()).toEqual([{ item_id: 900001, suffix_id: 0, kind: "rest", units: 1 }]);
+    expect(events.find((e) => e.event === "feed.deals")?.fields).toMatchObject({ rest: 1, usual: 0, vendor: 0 });
+  });
+
+  it("are none where vendors sell the item for little more", async () => {
+    bargain();
+    await run({}, { vendorSells: new Map([[900001, 30_000]]) });
+    expect(await found()).toEqual([]);
+  });
+
+  it("may fail without costing the prices, and the run says so", async () => {
+    await pg.db.execute(sql`ALTER TABLE auctions.api_deals RENAME TO api_deals_away`);
+    try {
+      const { ok, outcomes } = await run();
+      expect(ok).toBe(false);
+      expect(outcomes[0]).toMatchObject({ status: "written", withoutDeals: true });
+      expect(events.some((e) => e.event === "feed.deals_failed")).toBe(true);
+      expect((await pg.db.execute(sql`SELECT count(*)::int AS n FROM auctions.live_api_snapshots`)).rows).toEqual([{ n: 1 }]);
+    } finally {
+      await pg.db.execute(sql`ALTER TABLE auctions.api_deals_away RENAME TO api_deals`);
+    }
   });
 });
 

@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { NOT_AFFILIATED, SITE_NAME } from "@wow/site";
 import { currentViewer } from "@/lib/session";
+import { HeaderMark } from "./_components/header-mark";
 import { NavLinks } from "./_components/nav-links";
 import { SECTIONS } from "./sections";
 import "./globals.css";
@@ -47,6 +48,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             ) : null}
             {viewer ? (
               <div className="ml-auto flex items-center gap-3">
+                {/* A new time with every render of the layout, so a saved change is counted at once. */}
+                {SECTIONS.map(({ mark }) => (mark ? <HeaderMark key={mark.href} mark={mark} renderedAt={Date.now()} /> : null))}
                 <span className="hidden max-w-48 truncate text-sm text-fg-2 sm:inline" title={viewer.email}>
                   {viewer.name ?? viewer.email}
                 </span>

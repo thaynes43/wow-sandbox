@@ -3,21 +3,30 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@wow/db";
 import {
+  AUCTION_CUT_PERCENT,
+  DEAL_RULE,
   findItemDetails,
+  findWatch,
   getBlizzardItemHistory,
   getBlizzardItemPrices,
+  getItemDeals,
   getItemHistory,
   getItemOverview,
   getItemPrices,
   getItemRecords,
   getLatestPriceLevels,
+  getUsualPrices,
+  USUAL_PRICE,
   variantLabel,
+  type StoredDeal,
+  type UsualPrice,
 } from "@wow/auctions";
 import { formatCount, formatDateTime } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
 import { BlizzardSource, PartialBadge, ScanAge, SampleBadge } from "../../_components/badges";
 import { Change } from "../../_components/change";
 import { CheapestListings } from "../../_components/cheapest-listings";
+import { DealReason, DealTag, Gain, LotCost } from "../../_components/deal-tag";
 import { ItemCard } from "../../_components/item-card";
 import { ItemName } from "../../_components/item-name";
 import { MarketSwitcher } from "../../_components/market-switcher";
@@ -25,6 +34,7 @@ import { Money } from "../../_components/money";
 import { PriceChart } from "../../_components/price-chart";
 import { Records } from "../../_components/records";
 import { VariantTable } from "../../_components/variant-table";
+import { WatchForm } from "../../_components/watch-form";
 import { param, resolveMarket } from "../../_lib/market";
 
 export const dynamic = "force-dynamic";
@@ -61,7 +71,7 @@ const td = "px-3 py-2";
 export default async function ItemPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { id: rawId } = await params;
   const search = await searchParams;
-  await requireViewer(`/auctions/items/${encodeURIComponent(rawId)}`);
+  const viewer = await requireViewer(`/auctions/items/${encodeURIComponent(rawId)}`);
 
   const { market, markets } = await resolveMarket(param(search.m));
   const id = parseId(rawId);
@@ -77,8 +87,15 @@ export default async function ItemPage({ params, searchParams }: { params: Param
   const blizzardDays = BLIZZARD_RANGES.find((r) => r.days === Number(param(search.bd)))?.days ?? 7;
   const scanDays = SCAN_RANGES.find((r) => r.days === Number(param(search.d)))?.days ?? 30;
 
-  const details = await findItemDetails(db, item.id);
-  const [blizzard, blizzardHistory, prices, scanHistory, records, levels] = market
+  // A variant is watched as itself, the plain item as the item in any variant.
+  const ownSuffix = variant?.suffixId || null;
+  const watchOn = (suffixId: number | null) => (market ? findWatch(db, { userId: viewer.userId, marketId: market.id, itemId: item.id, suffixId }) : null);
+  const [details, ownWatch, itemWatch] = await Promise.all([
+    findItemDetails(db, item.id),
+    ownSuffix === null ? null : watchOn(ownSuffix),
+    watchOn(null),
+  ]);
+  const [blizzard, blizzardHistory, prices, scanHistory, records, levels, deals, usualPrices] = market
     ? await Promise.all([
         getBlizzardItemPrices(db, { itemId: item.id, marketId: market.id }),
         variant
@@ -88,8 +105,11 @@ export default async function ItemPage({ params, searchParams }: { params: Param
         variant ? getItemHistory(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id, days: scanDays }) : null,
         variant ? getItemRecords(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id }) : null,
         getLatestPriceLevels(db, { marketId: market.id, itemIds: [item.id] }),
+        getItemDeals(db, { marketId: market.id, itemId: item.id }),
+        getUsualPrices(db, { marketId: market.id, itemIds: [item.id] }),
       ])
-    : [null, null, [], null, null, []];
+    : [null, null, [], null, null, [], [], []];
+  const deal = variant ? (deals.find((d) => d.suffixId === variant.suffixId) ?? null) : null;
   const cheapest = variant ? (levels.find((l) => l.suffixId === variant.suffixId) ?? null) : null;
   const blizzardLatest = variant ? (blizzard?.variants.find((v) => v.suffixId === variant.suffixId) ?? null) : null;
   const latest = variant ? (prices.find((p) => p.suffixId === variant.suffixId) ?? null) : null;
@@ -137,6 +157,18 @@ export default async function ItemPage({ params, searchParams }: { params: Param
         {market ? <MarketSwitcher markets={markets.map((m) => ({ slug: m.slug, label: m.label }))} current={market.slug} /> : null}
       </div>
 
+      {market ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {ownSuffix !== null && (ownWatch || !itemWatch) ? (
+            <WatchForm market={market.slug} itemId={item.id} suffixId={ownSuffix} watch={ownWatch} label="Watch this variant" />
+          ) : null}
+          {ownSuffix === null || !ownWatch ? (
+            <WatchForm market={market.slug} itemId={item.id} suffixId={null} watch={itemWatch} label={item.variants.length > 1 ? "Watch any variant" : "Watch"} />
+          ) : null}
+          {itemWatch && !ownWatch && item.variants.length > 1 ? <span className="text-sm text-fg-3">in any variant</span> : null}
+        </div>
+      ) : null}
+
       {item.variants.length > 1 ? (
         <VariantTable
           rows={item.variants.map((v) => {
@@ -149,6 +181,7 @@ export default async function ItemPage({ params, searchParams }: { params: Param
               median: price?.medianUnitBuyout ?? null,
               quantity: price?.quantity ?? 0,
               change: price && "change" in price ? price.change : null,
+              deal: deals.some((d) => d.suffixId === v.suffixId),
             };
           })}
           current={variant?.suffixId ?? null}
@@ -210,6 +243,8 @@ export default async function ItemPage({ params, searchParams }: { params: Param
         ) : (
           <p className="mt-2 text-sm text-fg-2">{blizzard ? "Not listed right now." : "No Blizzard data for this market yet."}</p>
         )}
+        {blizzard && variant && deal?.kind !== "usual" ? <UsualLine usual={usualPrices.find((u) => u.suffixId === variant.suffixId)} /> : null}
+        {deal ? <DealBox deal={deal} /> : null}
       </section>
 
       {cheapest ? (
@@ -336,6 +371,55 @@ export default async function ItemPage({ params, searchParams }: { params: Param
           ) : null}
         </section>
       ) : null}
+    </div>
+  );
+}
+
+/** What the variant usually costs, or how far its history is from saying so. */
+function UsualLine({ usual }: { usual: UsualPrice | undefined }) {
+  return (
+    <p className="mt-3 border-t border-line pt-3 text-sm text-fg-2">
+      {!usual ? (
+        `No usual price: no day yet with ${USUAL_PRICE.minAuctions} auctions or more.`
+      ) : (
+        <>
+          Usual lowest price <Money copper={usual.unitPrice} pad={false} className="font-medium text-fg" />, over {usual.days} {usual.days === 1 ? "day" : "days"}
+          {usual.days < DEAL_RULE.minDays ? <span className="text-fg-3"> ({DEAL_RULE.minDays} needed to call a deal)</span> : null}
+        </>
+      )}
+    </p>
+  );
+}
+
+function DealBox({ deal }: { deal: StoredDeal }) {
+  return (
+    <div className="mt-3 border-t border-line pt-3 text-sm">
+      <p>
+        <DealTag />{" "}
+        <span className="text-fg-2">
+          <DealReason deal={deal} />
+        </span>
+      </p>
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        <div>
+          <dt className="text-xs text-fg-3">{deal.upTo > deal.from ? "Up to" : "At"}</dt>
+          <dd className="mt-0.5 text-base">
+            <Money copper={deal.upTo} pad={false} />
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-fg-3">All of them</dt>
+          <dd className="mt-0.5 text-base">
+            <LotCost units={deal.units} cost={deal.cost} />
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-fg-3">{deal.kind === "vendor" ? "Gain at a vendor" : `Gain after the ${AUCTION_CUT_PERCENT}% cut`}</dt>
+          <dd className="mt-0.5 text-base">
+            <Gain copper={deal.gain} />
+          </dd>
+        </div>
+      </dl>
     </div>
   );
 }

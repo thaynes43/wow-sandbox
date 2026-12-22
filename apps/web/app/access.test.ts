@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
+import { saveWatch } from "@wow/auctions";
 import { parseItem, storeItems } from "@wow/auctions/feed";
 import { itemRecord } from "@wow/auctions/testing";
+import { writeListings } from "@wow/auctions/testing/market";
 import { users } from "@wow/db";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
 import { defaultPersonas, startFakeOidc, type FakeOidc } from "@wow/fake-oidc";
@@ -29,6 +31,7 @@ let routes: {
   authorize: typeof import("./oauth/authorize/route");
   token: typeof import("./oauth/token/route");
   details: typeof import("./auctions/items/[id]/details/route");
+  watchCount: typeof import("./auctions/watchlist/count/route");
 };
 let oauth: typeof import("@wow/oauth");
 
@@ -163,6 +166,7 @@ beforeAll(async () => {
     authorize: await import("./oauth/authorize/route"),
     token: await import("./oauth/token/route"),
     details: await import("./auctions/items/[id]/details/route"),
+    watchCount: await import("./auctions/watchlist/count/route"),
   };
   oauth = await import("@wow/oauth");
 });
@@ -231,6 +235,25 @@ describe("an item's details", () => {
     expect(await (await ask("900002", jar)).json()).toEqual({ status: "no_record", known: null });
     expect(await (await ask("900003", jar)).json()).toEqual({ status: "not_yet", known: null });
     for (const bad of ["0", "-1", "1e3", "x", "12345678901"]) expect((await ask(bad, jar)).status, bad).toBe(400);
+  });
+});
+
+describe("the watchlist's count", () => {
+  it("is the signed-in member's own, and nobody else's", async () => {
+    const ask = (jar: Jar = new Map()) => routes.watchCount.GET(new Request(`${BASE}/auctions/watchlist/count`, { headers: { cookie: cookie(jar) } }));
+    expect((await ask()).status).toBe(401);
+    expect((await ask((await signIn("outsider")).jar)).status).toBe(401);
+
+    const { jar } = await signIn("member");
+    const [member] = await pg.db.select({ id: users.id }).from(users);
+    const [other] = await pg.db.insert(users).values({ email: "someone-else@example.test" }).returning({ id: users.id });
+    const { marketId } = await writeListings(pg.db, { at: new Date(Date.now() - 60_000), listings: [[900001, [500]]] });
+    await saveWatch(pg.db, { userId: other!.id, marketId, itemId: 900001, suffixId: null, target: 500 });
+    const empty = await ask(jar);
+    expect(empty.headers.get("cache-control")).toBe("private, no-store");
+    expect(await empty.json()).toEqual({ inUse: false, count: 0, fresh: 0 });
+    await saveWatch(pg.db, { userId: member!.id, marketId, itemId: 900001, suffixId: null, target: 500 });
+    expect(await (await ask(jar)).json()).toEqual({ inUse: true, count: 1, fresh: 1 });
   });
 });
 

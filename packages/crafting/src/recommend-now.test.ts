@@ -40,7 +40,7 @@ beforeAll(async () => {
   await seedSampleData(pg.db);
   horde = (await findMarket(pg.db, "us-normal-horde"))!.id;
   // Usually 2g. The cheap ones just sold out: 9g now, for the fourth time today.
-  for (const days of [9, 3, 2]) await snapshot(days * DAY, [{ item: BELT.makes!, auctions: 50, price: days === 9 ? 1 : 20_000, units: 50 }]);
+  for (const days of [16, 15, 3, 2]) await snapshot(days * DAY, [{ item: BELT.makes!, auctions: 50, price: days > 14 ? 1 : 20_000, units: 50 }]);
   for (const minutes of [3, 2, 1]) await snapshot(minutes, [{ item: BELT.makes!, auctions: 50, price: 90_000, units: 50 }]);
   await snapshot(
     0,
@@ -54,26 +54,11 @@ beforeAll(async () => {
 afterAll(async () => pg?.stop());
 
 describe("the usual price", () => {
-  it("weighs days, not snapshots, and forgets after a week", async () => {
-    const usual = (itemIds: number[]) => getUsualPrices(pg.db, { marketId: horde, itemIds, source: "blizzard" });
-    expect(await usual([BELT.makes!, CLOTH, 1])).toEqual(new Map([[BELT.makes!, 20_000], [CLOTH, 100]]));
-    expect(await usual([])).toEqual(new Map());
-  });
-
-  it("does not mix sources, and reads complete scans only", async () => {
-    const at = () => getUsualPrices(pg.db, { marketId: horde, itemIds: [CLOTH], source: "upload" });
-    expect((await at()).size).toBe(0);
-    const scan = async (hoursAgo: number, price: number, complete: boolean) => {
-      const made = await pg.db.execute(sql`
-        INSERT INTO auctions.scans (market_id, scanned_at, source, complete) VALUES (${horde}, now() - make_interval(hours => ${hoursAgo}), 'upload', ${complete}) RETURNING id, scanned_at::text AS at`);
-      await pg.db.execute(sql`
-        INSERT INTO auctions.scan_item_summaries (scan_id, market_id, scanned_at, item_id, suffix_id, auctions, quantity, min_unit_buyout)
-        VALUES (${made.rows[0]!.id}, ${horde}, ${made.rows[0]!.at}, ${CLOTH}, 0, 1, 1, ${price})`);
-    };
-    await scan(60, 300, true);
-    await scan(50, 7, false);
-    expect(await at()).toEqual(new Map([[CLOTH, 300]]));
-    await pg.db.execute(sql`DELETE FROM auctions.scans WHERE source = 'upload'`);
+  // The rule itself is tested in @wow/auctions (deals/deals.test.ts); this is what the planner gets.
+  it("weighs days, not snapshots, and leaves out what is over two weeks old and the prices it is held against", async () => {
+    const usual = await getUsualPrices(pg.db, { marketId: horde, itemIds: [BELT.makes!, CLOTH, 1] });
+    expect(usual).toEqual([{ itemId: BELT.makes!, suffixId: 0, unitPrice: 20_000, days: 3, latest: 90_000 }]);
+    expect(await getUsualPrices(pg.db, { marketId: horde, itemIds: [] })).toEqual([]);
   });
 });
 

@@ -4,13 +4,32 @@ export interface Section {
   href: string;
   title: string;
   description: string;
+  /** Something this section wants to tell a signed-in person on every page. */
+  mark?: Mark;
+}
+
+/** A star in the header. `countHref` answers the signed-in person with a MarkCount. */
+export interface Mark {
+  href: string;
+  label: string;
+  countHref: string;
+}
+
+export interface MarkCount {
+  /** The person uses this at all; the star stays away otherwise. */
+  inUse: boolean;
+  /** Things that hold right now. */
+  count: number;
+  /** Of those, the ones the person has not been shown. */
+  fresh: number;
 }
 
 export const SECTIONS: Section[] = [
   {
     href: "/auctions",
     title: "Auctions",
-    description: "Item prices and price history from Blizzard and auction house scans.",
+    description: "Item prices, deals and price history from Blizzard and auction house scans, and your watchlist.",
+    mark: { href: "/auctions/watchlist", label: "Watchlist", countHref: "/auctions/watchlist/count" },
   },
   {
     href: "/favor",
