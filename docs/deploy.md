@@ -52,7 +52,7 @@ One OAuth2/OpenID provider and one application, slug `wowforever`:
 
 ## The Blizzard feed
 
-The `feed` role ([ADR-003](adr/003-blizzard-auction-feed.md)) fetches each configured market's auction house from Blizzard and stores a per-item summary that expires within 30 days. It also looks up what items do ([ADR-005](adr/005-item-details.md)), those the favor page shows first. Run it as a CronJob:
+The `feed` role ([ADR-003](adr/003-blizzard-auction-feed.md)) fetches each configured market's auction house from Blizzard and stores a per-item summary that expires within 30 days. It also looks up what items do ([ADR-005](adr/005-item-details.md)), those the favor page shows first, then those the crafting page shows. Run it as a CronJob:
 
 - `workingDir: /app/auctions` (it holds `apps/jobs`; the path stays for the deployed jobs), command `["/sbin/tini","--","node","--import","tsx","src/scripts/feed.ts"]`.
 - `concurrencyPolicy: Forbid` and `activeDeadlineSeconds: 900`; a run takes a few seconds, plus up to ten minutes of paced item lookups.

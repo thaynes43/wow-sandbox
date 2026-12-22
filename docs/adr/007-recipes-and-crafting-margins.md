@@ -74,6 +74,7 @@ In this order: the skill its recipe item asks for; 1 when it comes with the prof
 ## Consequences
 
 - Blizzard changes some values on its servers without a new build. Those hotfixes are not in the exports, so a recipe can be out of date until the next build.
+- The page uses the site's item cards (ADR-005). The feed looks up what it shows, listed or not, after the favor items: about 3,300 more lookups every four weeks, which is one to two hourly runs.
 - A margin says what the listings ask now. It does not say that anyone buys.
 
 ## Open questions

@@ -1,4 +1,5 @@
 import { createBlizzardClient, FeedConfigError, readFeedConfig, runFeed, type Log } from "@wow/auctions/feed";
+import { CRAFTING_ITEM_IDS } from "@wow/crafting";
 import { createDatabase } from "@wow/db";
 import { FAVOR_ITEM_IDS } from "@wow/favor";
 
@@ -11,7 +12,7 @@ import { FAVOR_ITEM_IDS } from "@wow/favor";
 // This is where the site's sections meet: a section that shows items nobody may
 // have listed adds their ids to WANTED_ITEMS, and the feed looks those up first.
 
-const WANTED_ITEMS = [...FAVOR_ITEM_IDS];
+const WANTED_ITEMS = [...FAVOR_ITEM_IDS, ...CRAFTING_ITEM_IDS];
 
 const log: Log = (event, fields = {}) => {
   console.log(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
