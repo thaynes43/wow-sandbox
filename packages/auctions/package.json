@@ -1,0 +1,25 @@
+{
+  "name": "@wow/auctions",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./money": "./src/money.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "seed": "tsx src/scripts/seed.ts",
+    "purge": "tsx src/scripts/purge.ts"
+  },
+  "dependencies": {
+    "@wow/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "tsx": "4.23.15"
+  },
+  "devDependencies": {
+    "@wow/config": "workspace:*",
+    "embedded-postgres": "16.16.0-beta.19"
+  }
+}
