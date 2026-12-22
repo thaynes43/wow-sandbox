@@ -19,7 +19,7 @@ Checked against the live API with the owner's key on 2026-12-22; the counts are 
 
 ## Decisions
 
-1. **The house is configuration.** `FEED_HOUSES` maps each market to its house id (`us-normal-alliance=<id>`). It has no default, and nothing in code, docs or examples names a house for a market. A missing or malformed mapping stops the run before any fetch or write. The run also refuses a house whose name is not the market's faction.
+1. **The house is configuration.** `FEED_HOUSES` maps each market to its house id (`us-normal-alliance=<id>`). It has no default, and no code or example names a house for a market; the deployment sets it (the house for US Normal Alliance is recorded under "Answered" below). A missing or malformed mapping stops the run before any fetch or write. The run also refuses a house whose name is not the market's faction.
 2. **A listing is keyed by item id plus bonus id**, 0 for none, in the existing `suffix_id` column (ADR-002 Q-01). An auction with more than one bonus id cannot be keyed that way. It is left out of the summary on purpose, counted in the snapshot (`skipped_count`) and logged. None have been seen yet. If more than 1% of a house's auctions carry several bonus ids, the shape has changed: the run refuses the data until the key is decided again.
 3. **Both endpoints, one snapshot.** A run fetches the house's auctions and commodities with `If-Modified-Since` set to the last snapshot's `Last-Modified`. If both answer 304, nothing is written. If only one changed, the other is fetched in full, so a snapshot is always complete. Commodity rows use bonus id 0.
 4. **Bad data never replaces good data.** The run writes nothing, keeps the last snapshot and exits non-zero on any of these: a non-200 answer, a body that is not complete JSON, the wrong house or faction, no auctions list, more than 1% malformed listings, fewer than `FEED_MIN_LISTINGS` auctions or fewer than that many commodities (each on its own, default 1,000), or fewer than `FEED_MIN_RATIO` (default 0.5) of the last snapshot's auctions or commodities, subject to the way out in decision 11. A snapshot, its rows and its price levels are written in one transaction, under a per-market lock so two runs cannot interleave. One market's failure does not stop the next market or the purge.
@@ -42,13 +42,23 @@ Checked against the live API with the owner's key on 2026-12-22; the counts are 
 
 ## Consequences
 
-- Until the owner identifies the house, the deployment cannot be finished. Nothing guesses it.
+- The house of each market is set by the deployment, from evidence outside Blizzard's API. Nothing in code guesses it.
 - History is hourly for a day and daily after that, for at most 29 days.
 - About a third of items show as "Item <id>" until uploads or another source can name them.
 - Variants show their bonus id ("Bonus 12718") until a source of suffix names exists.
 
+## Answered
+
+- **Which house is US Normal Alliance: house 111** (2026-12-22, settled by the coordinator from public sources; the API cannot tell).
+  - auctionhouse.tk.gg/data groups the houses by ruleset:
+    - Group 2 (houses 111 Alliance, 114 Horde, 117 Blackwater) is Normal, and "matches an in-game scan from a Normal realm exactly".
+    - Group 1 (110, 113, 116) is PvP.
+    - Group 3 (112, 115, 118) is Hardcore, which has not launched; those houses are empty.
+    - The two Roleplay groups are inferred there, not confirmed.
+  - wowfah.com/us/normal/alliance showed 3,206,073 units for the 20:15 UTC data, the number tk.gg reports for house 111. As a control, wowfah.com/us/pvp/alliance showed 3,143,801, the number for house 110.
+  - The mapping stays configuration: the deployment sets `FEED_HOUSES=us-normal-alliance=111`. If Blizzard renumbers houses or another market is added, the deployment changes, not the code.
+
 ## Open
 
-- Which house is each ruleset's (the owner is checking prices in the game).
 - Whether the hourly update holds; the schedule ([deploy.md](../deploy.md)) is cheap to move if it does not.
 - How an Auctioneer export identifies a suffix, so uploads can use the same key (ADR-002 Q-01).
