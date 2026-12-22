@@ -28,6 +28,8 @@ export interface MarketSummary {
   label: string;
   latestScanAt: Date | null;
   latestScanSource: "upload" | "seed" | null;
+  /** False when the latest scan is partial: newest prices only, not history (ADR-008). */
+  latestScanComplete: boolean;
   /** Time of the newest live Blizzard data (Blizzard's Last-Modified). */
   latestBlizzardAt: Date | null;
 }
@@ -67,6 +69,7 @@ export interface VariantPrice {
   suffixName: string | null;
   scannedAt: Date;
   source: "upload" | "seed";
+  complete: boolean;
   auctions: number;
   quantity: number;
   minUnitBuyout: number | null;
@@ -94,6 +97,7 @@ export interface History {
 export interface LatestScanRow {
   itemId: number;
   name: string;
+  nameKnown: boolean;
   quality: number | null;
   suffixId: number;
   suffixName: string | null;
@@ -106,6 +110,7 @@ export interface LatestScanRow {
 export interface LatestScan {
   scannedAt: Date;
   source: "upload" | "seed";
+  complete: boolean;
   rows: LatestScanRow[];
   truncated: boolean;
 }
@@ -132,6 +137,7 @@ function toMarket(row: Record<string, unknown>): MarketSummary {
     label: marketLabel(market),
     latestScanAt: dateOrNull(row.latest_scan_at),
     latestScanSource: (row.latest_scan_source as "upload" | "seed" | null) ?? null,
+    latestScanComplete: row.latest_scan_complete !== false,
     latestBlizzardAt: dateOrNull(row.latest_blizzard_at),
   };
 }
@@ -144,10 +150,11 @@ export const SNAPSHOT_DATA_AT = sql.raw(
 const MARKET_SELECT = sql`
   SELECT m.id, m.slug, m.region, m.ruleset, m.faction,
          latest.scanned_at AS latest_scan_at, latest.source AS latest_scan_source,
+         latest.complete AS latest_scan_complete,
          blizzard.data_at AS latest_blizzard_at
     FROM auctions.markets m
     LEFT JOIN LATERAL (
-      SELECT s.scanned_at, s.source FROM auctions.scans s
+      SELECT s.scanned_at, s.source, s.complete FROM auctions.scans s
        WHERE s.market_id = m.id ORDER BY s.scanned_at DESC LIMIT 1
     ) latest ON true
     LEFT JOIN LATERAL (
@@ -197,6 +204,8 @@ export async function searchItems(
       UNION
       SELECT p.item_id FROM auctions.live_api_item_prices p JOIN latest ON p.snapshot_id = latest.id
        WHERE p.item_id = ${idMatch}
+      UNION
+      SELECT v.item_id FROM auctions.item_variants v WHERE v.item_id = ${idMatch}
     ), named AS (
       SELECT c.item_id, coalesce(i.name, n.name) AS name, coalesce(i.quality, n.quality) AS quality
         FROM candidates c
@@ -271,7 +280,7 @@ export async function getItemPrices(
 ): Promise<VariantPrice[]> {
   const result = await db.execute(sql`
     SELECT DISTINCT ON (s.suffix_id)
-           s.suffix_id, v.suffix_name, s.scanned_at, sc.source, s.auctions, s.quantity,
+           s.suffix_id, v.suffix_name, s.scanned_at, sc.source, sc.complete, s.auctions, s.quantity,
            s.min_unit_buyout, s.median_unit_buyout, s.min_unit_bid
       FROM auctions.scan_item_summaries s
       JOIN auctions.scans sc ON sc.id = s.scan_id
@@ -284,6 +293,7 @@ export async function getItemPrices(
     suffixName: (row.suffix_name as string | null) ?? null,
     scannedAt: new Date(row.scanned_at as string),
     source: row.source as "upload" | "seed",
+    complete: Boolean(row.complete),
     auctions: num(row.auctions),
     quantity: num(row.quantity),
     minUnitBuyout: numOrNull(row.min_unit_buyout),
@@ -292,6 +302,7 @@ export async function getItemPrices(
   }));
 }
 
+/** Complete scans only: a partial one is newest prices, not history (ADR-008). */
 export async function getItemHistory(
   db: Database,
   input: { itemId: number; suffixId: number; marketId: number; days?: number; limit?: number },
@@ -301,6 +312,7 @@ export async function getItemHistory(
   const result = await db.execute(sql`
     SELECT s.scanned_at, s.auctions, s.quantity, s.min_unit_buyout, s.median_unit_buyout
       FROM auctions.scan_item_summaries s
+      JOIN auctions.scans c ON c.id = s.scan_id AND c.complete
      WHERE s.market_id = ${input.marketId} AND s.item_id = ${input.itemId} AND s.suffix_id = ${input.suffixId}
        AND s.scanned_at >= now() - make_interval(days => ${days})
      ORDER BY s.scanned_at DESC
@@ -334,7 +346,7 @@ export async function getLatestScan(
 ): Promise<LatestScan | null> {
   const limit = clampInt(input.limit, LIMITS.latestScanMax, 1, LIMITS.latestScanMax);
   const scan = await db.execute(sql`
-    SELECT id, scanned_at, source FROM auctions.scans
+    SELECT id, scanned_at, source, complete FROM auctions.scans
      WHERE market_id = ${input.marketId} ORDER BY scanned_at DESC LIMIT 1`);
   const head = scan.rows[0];
   if (!head) return null;
@@ -342,18 +354,20 @@ export async function getLatestScan(
     SELECT s.item_id, i.name, i.quality, s.suffix_id, v.suffix_name, s.auctions, s.quantity,
            s.min_unit_buyout, s.median_unit_buyout
       FROM auctions.scan_item_summaries s
-      JOIN auctions.items i ON i.id = s.item_id
+      LEFT JOIN auctions.items i ON i.id = s.item_id
       JOIN auctions.item_variants v ON v.item_id = s.item_id AND v.suffix_id = s.suffix_id
      WHERE s.scan_id = ${num(head.id)}
-     ORDER BY i.name, s.suffix_id
+     ORDER BY i.name, s.item_id, s.suffix_id
      LIMIT ${limit + 1}`);
   return {
     scannedAt: new Date(head.scanned_at as string),
     source: head.source as "upload" | "seed",
+    complete: Boolean(head.complete),
     truncated: result.rows.length > limit,
     rows: result.rows.slice(0, limit).map((row) => ({
       itemId: num(row.item_id),
-      name: String(row.name),
+      name: (row.name as string | null) ?? itemLabel(num(row.item_id)),
+      nameKnown: row.name !== null,
       quality: numOrNull(row.quality),
       suffixId: num(row.suffix_id),
       suffixName: (row.suffix_name as string | null) ?? null,

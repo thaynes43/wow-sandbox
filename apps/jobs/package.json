@@ -7,6 +7,7 @@
     "typecheck": "tsc --noEmit",
     "feed": "tsx src/scripts/feed.ts",
     "purge": "tsx src/scripts/purge.ts",
+    "remove-uploads": "tsx src/scripts/remove-uploads.ts",
     "seed": "tsx src/scripts/seed.ts"
   },
   "dependencies": {

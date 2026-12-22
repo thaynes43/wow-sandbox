@@ -57,6 +57,9 @@ ENTRYPOINT ["/sbin/tini", "--"]
 #   purge          workingDir /app/auctions
 #                  command ["/sbin/tini","--","node","--import","tsx","src/scripts/purge.ts"]
 #                  Deletes Blizzard API data past its expiry. Run it on a schedule.
+#   remove-uploads workingDir /app/auctions
+#                  command ["/sbin/tini","--","node","--import","tsx","src/scripts/remove-uploads.ts","--email","<address>"]
+#                  Reports what one person uploaded; with --yes, removes it (ADR-008).
 #   feed           workingDir /app/auctions
 #                  command ["/sbin/tini","--","node","--import","tsx","src/scripts/feed.ts"]
 #                  Fetches Blizzard's auction data for FEED_HOUSES (ADR-003). Needs

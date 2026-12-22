@@ -45,7 +45,7 @@ Checked against the live API with the owner's key on 2026-12-22; the counts are 
 - The house of each market is set by the deployment, from evidence outside Blizzard's API. Nothing in code guesses it.
 - History is hourly for a day and daily after that, for at most 29 days.
 - About a third of items show as "Item <id>" until uploads or another source can name them.
-- Variants show their bonus id ("Bonus 12718") until a source of suffix names exists.
+- Variants show their bonus id ("Bonus 12718") until an upload names the suffix (ADR-008).
 
 ## Answered
 
@@ -61,4 +61,4 @@ Checked against the live API with the owner's key on 2026-12-22; the counts are 
 ## Open
 
 - Whether the hourly update holds; the schedule ([deploy.md](../deploy.md)) is cheap to move if it does not.
-- How an Auctioneer export identifies a suffix, so uploads can use the same key (ADR-002 Q-01).
+- How an Auctioneer export identifies a suffix. Answered: by the same bonus id ([ADR-008](008-export-uploads-and-records.md)).

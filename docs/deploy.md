@@ -14,6 +14,7 @@ One image, `ghcr.io/thaynes43/wowforever`, tagged `main`, `sha-<short>` and, fro
 | `purge` | CronJob, hourly | | exits 0 |
 | `feed` | CronJob (see below) | | exits 0; non-zero when a market failed |
 | `seed` | one-off Job, optional (made-up sample data) | | exits 0 |
+| `remove-uploads` | one-off Job when someone's uploads must go (see below) | | exits 0 |
 
 Both long-running roles share one public origin. Route `PathPrefix(/mcp)` to the `mcp` service and everything else to `web`.
 
@@ -49,6 +50,21 @@ One OAuth2/OpenID provider and one application, slug `wowforever`:
 - Access code validity 1 minute, access token 5 minutes, refresh token 30 days (an idle member signs in again after this).
 - No policy binding and no group: anyone who can sign in to Authentik may use the site, a Plex login included.
 - To shut one person out, deactivate their Authentik account. Within five minutes the site's re-check gets `invalid_grant` and ends their web sessions and agent tokens.
+
+## Scan uploads
+
+Members and their agents send Auctioneer exports to the `web` role, at `/auctions/upload/*` ([ADR-008](adr/008-export-uploads-and-records.md)). There is nothing to configure. The path to `web` must allow:
+
+- **Body size:** 100 MB, Cloudflare's limit per request on its Free and Pro plans. The page compresses first: 300,000 listings are about 64 MB of text and 8 MB compressed. Do not put a buffering or body-limit middleware in front.
+- **Time:** no read timeout below 10 minutes at the ingress (Traefik v3 defaults `respondingTimeouts.readTimeout` to 60 seconds). The answer follows the last byte within seconds, well inside Cloudflare's 125 seconds.
+- **Memory:** with uploads of 300,000 listings the `web` process peaked at 370 MB for one at a time and 503 MB for two at once, the most it accepts, so its 1 GiB limit is enough.
+- **Database:** a scan adds roughly 20,000 permanent rows.
+
+Agents that were connected before the `upload` scope existed keep reading. To upload, their owner connects them again.
+
+To remove everything one person uploaded: `workingDir: /app/auctions`, command `["/sbin/tini","--","node","--import","tsx","src/scripts/remove-uploads.ts","--email","<address>"]`. It only reports what would go until `--yes` is added.
+
+Logs are `[uploads]` lines with ids, counts and reasons. They never carry a link, a name or anything read from a file.
 
 ## The Blizzard feed
 

@@ -39,6 +39,8 @@ export const scans = auctionsSchema.table("scans", {
   scannedAt: timestamp("scanned_at", { withTimezone: true }).notNull(),
   source: text("source").$type<"upload" | "seed">().notNull(),
   uploadedBy: uuid("uploaded_by"),
+  complete: boolean("complete").notNull().default(true),
+  listings: integer("listings"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -53,6 +55,8 @@ export const scanItemSummaries = auctionsSchema.table("scan_item_summaries", {
   minUnitBuyout: bigint("min_unit_buyout", { mode: "number" }),
   medianUnitBuyout: bigint("median_unit_buyout", { mode: "number" }),
   minUnitBid: bigint("min_unit_bid", { mode: "number" }),
+  secondUnitBuyout: bigint("second_unit_buyout", { mode: "number" }),
+  seenAt: timestamp("seen_at", { withTimezone: true }),
 });
 
 export const apiSnapshots = auctionsSchema.table("api_snapshots", {

@@ -2,9 +2,9 @@ import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, users } from "@wow/db";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
-import { markets, seedSampleData } from "@wow/auctions";
+import { claimUploadLink, markets, runUpload, seedSampleData } from "@wow/auctions";
 import { parseItem, storeItems } from "@wow/auctions/feed";
-import { itemRecord } from "@wow/auctions/testing";
+import { asBytes, fakeExport, itemRecord } from "@wow/auctions/testing";
 import { revokeUserAccess } from "@wow/auth";
 import {
   createAuthorizationTransaction,
@@ -19,6 +19,7 @@ import { buildApp } from "./app.js";
 import { AUCTION_TOOL_LIMITS } from "./tools/auctions.js";
 import { CRAFTING_TOOL_LIMITS } from "./tools/crafting.js";
 import { FAVOR_TOOL_LIMITS } from "./tools/favor.js";
+import { UPLOAD_TOOL_LIMITS } from "./tools/uploads.js";
 
 // The MCP server over HTTP against a seeded Postgres, with tokens minted by the
 // real authorization server functions.
@@ -143,7 +144,7 @@ describe("tools", () => {
     token = await mintToken();
   });
 
-  it("initializes and lists its read-only tools, each named after its section", async () => {
+  it("initializes and lists its tools, each named after its section, all but one read-only", async () => {
     const init = await rpc(token, "initialize", {
       protocolVersion: "2025-06-18",
       capabilities: {},
@@ -157,8 +158,11 @@ describe("tools", () => {
     const { body } = await rpc(token, "tools/list");
     const tools = (body!.result as { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] }).tools;
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "auctions_create_upload_link",
       "auctions_get_item_history",
       "auctions_get_item_price",
+      "auctions_get_item_records",
+      "auctions_get_upload",
       "auctions_list_markets",
       "auctions_search_items",
       "crafting_list_professions",
@@ -169,7 +173,7 @@ describe("tools", () => {
       "favor_list_rewards",
       "favor_plan",
     ]);
-    expect(tools.every((t) => t.annotations?.readOnlyHint === true)).toBe(true);
+    expect(tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name)).toEqual(["auctions_create_upload_link"]);
   });
 
   it("lists the seed markets", async () => {
@@ -443,5 +447,79 @@ describe("crafting tools", () => {
     expect(data!.materialCost).toEqual({ copper: materials.reduce((sum, m) => sum + m.cost.copper, 0), text: expect.any(String) });
     expect((await callTool(token, "crafting_price_recipe", { recipeId: 1 })).isError).toBe(true);
     expect((await callTool(token, "crafting_price_recipe", { recipeId: 18402, market: "nowhere" })).isError).toBe(true);
+  });
+});
+
+describe("uploading a scan", () => {
+  const market = "us-pvp-alliance";
+  const at = Math.floor(Date.now() / 1000) - 3600;
+  const scan = (when: number, asks: number[]) =>
+    asBytes(
+      fakeExport([
+        {
+          key: "_Alliance",
+          lastFullScan: when,
+          listings: [
+            ...Array.from({ length: 120 }, () => ({ itemId: 900_900, name: "Filler", buyout: 10, seen: when })),
+            ...asks.map((buyout) => ({ itemId: 900_001, name: "Tin Whistle", buyout, seen: when })),
+          ],
+        },
+      ]),
+    );
+
+  it("needs the upload scope: a token that may only read gets no link", async () => {
+    const readOnly = await mintToken();
+    const refused = await callTool(readOnly, "auctions_create_upload_link", { market });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/may only read/);
+    expect((await pg.db.execute("SELECT 1 FROM auctions.uploads")).rows).toHaveLength(0);
+  });
+
+  it("needs a market it knows, and offers no default", async () => {
+    const token = await mintToken("read upload");
+    for (const args of [{}, { market: "us-normal" }, { market: "us-normal-neutral" }]) {
+      const result = await callTool(token, "auctions_create_upload_link", args);
+      expect("error" in result || result.isError).toBe(true);
+    }
+  });
+
+  it("hands out a link bound to the user, and later says what became of it", async () => {
+    const token = await mintToken("read upload offline_access");
+    const { data } = await callTool(token, "auctions_create_upload_link", { market });
+    const link = data as { uploadId: string; url: string; market: string; examples: { macOrLinux: string } };
+    expect(link.url).toMatch(new RegExp(`^${ORIGIN}/auctions/upload/[\\w-]{43}$`));
+    expect(link.market).toBe(market);
+    expect(link.examples.macOrLinux).toContain(link.url);
+    const status = async (bearer: string) => (await callTool(bearer, "auctions_get_upload", { uploadId: link.uploadId })).data?.uploads as Record<string, unknown>[] | undefined;
+    expect((await status(token))![0]).toMatchObject({ status: "waiting", market });
+
+    // What the web app's endpoint does with the link.
+    const claimed = await claimUploadLink(pg.db, link.url.split("/").at(-1)!);
+    expect(claimed.userId).toBe(userId);
+    await runUpload(pg.db, claimed, scan(at, [500, 700]));
+    expect((await status(token))![0]).toMatchObject({ status: "stored", completeScan: true, listings: 122, items: 2 });
+
+    // Reading one's own uploads needs only the read scope; nobody else sees them.
+    const mine = await callTool(await mintToken(), "auctions_get_upload", {});
+    expect((mine.data!.uploads as { uploadId: string }[]).map((u) => u.uploadId)).toContain(link.uploadId);
+    const saved = userId;
+    userId = (await pg.db.insert(users).values({ email: "someone-else@example.test" }).returning({ id: users.id }))[0]!.id;
+    const other = await mintToken();
+    userId = saved;
+    expect((await callTool(other, "auctions_get_upload", { uploadId: link.uploadId })).isError).toBe(true);
+    expect((await callTool(other, "auctions_get_upload", {})).data!.uploads).toEqual([]);
+    expect("error" in (await callTool(token, "auctions_get_upload", { limit: UPLOAD_TOOL_LIMITS.listMax + 1 }))
+      || (await callTool(token, "auctions_get_upload", { limit: UPLOAD_TOOL_LIMITS.listMax + 1 })).isError).toBe(true);
+  });
+
+  it("gives an item's records from uploads, and none from sample data", async () => {
+    const token = await mintToken();
+    const { data } = await callTool(token, "auctions_get_item_records", { itemId: 900_001, market });
+    expect(data).toMatchObject({
+      source: "uploaded scans",
+      records: { low: { copper: 500, text: "5s 0c" }, high: { copper: 500 }, fullScans: 1, since: new Date(at * 1000).toISOString() },
+    });
+    expect((await callTool(token, "auctions_get_item_records", { itemId: 2589 })).data!.records).toBeNull();
+    expect((await callTool(token, "auctions_get_item_records", { itemId: 1, market })).isError).toBe(true);
   });
 });

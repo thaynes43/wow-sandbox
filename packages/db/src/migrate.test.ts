@@ -16,7 +16,14 @@ afterAll(async () => {
 describe("migrate", () => {
   it("applies every migration once and is idempotent", async () => {
     const first = await migrate(pg.url);
-    expect(first.applied).toEqual(["0001_identity.sql", "0002_oauth.sql", "0003_auctions.sql", "0004_blizzard_feed.sql", "0005_item_details.sql"]);
+    expect(first.applied).toEqual([
+      "0001_identity.sql",
+      "0002_oauth.sql",
+      "0003_auctions.sql",
+      "0004_blizzard_feed.sql",
+      "0005_item_details.sql",
+      "0008_export_uploads.sql",
+    ]);
     const second = await migrate(pg.url);
     expect(second.applied).toEqual([]);
   });
@@ -35,9 +42,11 @@ describe("migrate", () => {
       "item_variants",
       "items",
       "markets",
+      "name_reports",
       "scan_item_summaries",
       "scan_price_levels",
       "scans",
+      "uploads",
     ]);
     expect(bySchema("public").some((name) => String(name).includes("scan"))).toBe(false);
   });

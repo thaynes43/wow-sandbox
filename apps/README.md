@@ -13,6 +13,7 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/auctions` | Item search and the market's latest scan |
 | `/auctions/items/<id>` | An item's latest price per variant, scan age, history chart and scans |
 | `/auctions/items/<id>/details` | What an item does, as JSON for the item card ([ADR-005](../docs/adr/005-item-details.md)); signed-in people only |
+| `/auctions/upload` | Send an Auctioneer scan, see and take back your own ([ADR-008](../docs/adr/008-export-uploads-and-records.md)). `/auctions/upload/send` takes the page's file, `/auctions/upload/<token>` an agent's one-time link |
 | `/favor` | Pick Merchant's Favor rewards, get what to buy, fill and hand in ([ADR-004](../docs/adr/004-merchants-favor-planner.md)). The choice is in the URL |
 | `/crafting` | A profession's recipes with material cost, selling price and margin ([ADR-007](../docs/adr/007-recipes-and-crafting-margins.md)). The choice is in the URL |
 | `/api/auth/*` | Better Auth (the Authentik callback is `/api/auth/callback/authentik`) |
@@ -31,6 +32,9 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | `auctions_search_items` | Items by name or id with the latest lowest buyout, at most 25 |
 | `auctions_get_item_price` | An item's latest prices per variant in one market, and its tooltip |
 | `auctions_get_item_history` | Per-scan history of one variant, at most 200 points and 365 days |
+| `auctions_get_item_records` | A variant's all-time low and high from uploaded full scans, with dates |
+| `auctions_create_upload_link` | A one-time link to send an Auctioneer export to. Needs the `upload` scope; the only tool that is not read-only |
+| `auctions_get_upload` | What became of the caller's own uploads, at most 20 |
 | `favor_list_rewards` | What Merchant's Favor buys and what it does, with cost, needs, materials and sources, at most 100 |
 | `favor_list_crates` | The Waylaid Crates, what fills them and what they give |
 | `favor_plan` | The same plan as the page: what to buy, fill and hand in for chosen rewards |

@@ -4,7 +4,7 @@ import { db } from "@wow/db";
 import { getLatestBlizzardPrices, getLatestScan, normalizeQuery, searchItems, variantLabel } from "@wow/auctions";
 import { formatCount } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
-import { BlizzardSource, ScanAge, SampleBadge } from "./_components/badges";
+import { BlizzardSource, PartialBadge, ScanAge, SampleBadge } from "./_components/badges";
 import { ItemName } from "./_components/item-name";
 import { tip, TipButton } from "./_components/item-tip";
 import { MarketSwitcher } from "./_components/market-switcher";
@@ -42,7 +42,12 @@ export default async function AuctionsPage({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Auctions</h1>
-        {market ? <MarketSwitcher markets={markets.map((m) => ({ slug: m.slug, label: m.label }))} current={market.slug} /> : null}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Link href="/auctions/upload" className="text-sm">
+            Upload a scan
+          </Link>
+          {market ? <MarketSwitcher markets={markets.map((m) => ({ slug: m.slug, label: m.label }))} current={market.slug} /> : null}
+        </div>
       </div>
 
       <form method="get" action="/auctions" role="search" className="flex gap-2">
@@ -236,9 +241,11 @@ async function LatestScanTable({ marketId, itemHref }: { marketId: number; itemH
           Latest scan
         </h2>
         <span className="text-sm text-fg-2">
-          <ScanAge at={scan.scannedAt} prefix="" /> · {formatCount(scan.rows.length)} items
+          <ScanAge at={scan.scannedAt} prefix="" /> · {formatCount(scan.rows.length)}
+          {scan.truncated ? "+" : ""} items
         </span>
         {scan.source === "seed" ? <SampleBadge /> : null}
+        {scan.complete ? null : <PartialBadge />}
         <span className="text-xs text-fg-3 sm:ml-auto">Asking prices per unit</span>
       </div>
       <div className="overflow-hidden rounded-lg border border-line bg-surface">

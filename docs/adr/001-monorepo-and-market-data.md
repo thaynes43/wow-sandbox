@@ -20,11 +20,11 @@ Blizzard's [Developer API terms](https://www.blizzard.com/en-us/legal/a2989b50-5
 ## Consequences
 
 - History has gaps when nobody uploads.
-- One absurd listing must not set a record. The rule for that needs a real export.
+- One absurd listing must not set a record. The rule is in [ADR-008](008-export-uploads-and-records.md).
 
 ## Open
 
-- The export's format and fields: needs a sample file.
+- The export's format and fields. Answered 2026-12-22 from the addon's public code: [ADR-008](008-export-uploads-and-records.md).
 - Which markets the first users play in.
-- Whether the Blackwater auction house is a market of its own.
+- Whether the Blackwater auction house is a market of its own. Uploads of it are refused until that is decided.
 - The auction house cut. Blizzard has not published it, so it will be a setting.
