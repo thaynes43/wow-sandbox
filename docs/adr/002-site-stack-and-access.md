@@ -55,8 +55,8 @@ So after deactivation, a web session ends within five minutes and an agent loses
 
 ### 4. Auction data in this first cut
 
-- Markets, items, scans and per-scan item summaries follow ADR-001. Blizzard API rows have their own tables; the database holds their expiry to at most 30 days after fetch (a CHECK) and 30 days from now (a trigger), and on an update `fetched_at` is fixed and the expiry can only move earlier, so a row cannot be re-stamped to live longer; `auctions.purge_expired_api_data()` deletes expired rows, and readers use `auctions.live_api_item_prices`, which hides them. Scans have no API source, so API data has no way into permanent history. Nothing reads or writes API data yet.
-- A listing is keyed by item id and suffix id (0 for none). Provisional: see the open questions.
+- Markets, items, scans and per-scan item summaries follow ADR-001. Blizzard API rows have their own tables; the database holds their expiry to at most 30 days after fetch (a CHECK) and 30 days from now (a trigger), and on an update `fetched_at` is fixed and the expiry can only move earlier, so a row cannot be re-stamped to live longer; `auctions.purge_expired_api_data()` deletes expired rows, and readers use the `live_api_*` views, which hide them. Scans have no API source, so API data has no way into permanent history. The Blizzard feed that writes these tables is [ADR-003](003-blizzard-auction-feed.md).
+- A listing is keyed by item id and suffix id (0 for none). For Blizzard data the suffix id is the auction's bonus id (ADR-003); for uploads it is still open (Q-01).
 - The item page shows the lowest and highest minimum buyout in the chosen range, labelled with that range. It does not claim all-time records; that rule is still open in ADR-001.
 - Seed data is made up and labelled "Sample data" wherever it shows.
 
@@ -72,10 +72,10 @@ So after deactivation, a web session ends within five minutes and an agent loses
 
 ## Open questions
 
-- **Q-01: the listing key.** Is item id plus suffix id what an Auctioneer export uses, or does it carry a suffix factor or unique id that changes prices within one suffix? Needs a real export.
+- **Q-01: the listing key.** Blizzard's API answers half of it (2026-12-22, ADR-003): an auction carries zero or one bonus id, and that id is the suffix, so Blizzard rows use `suffix_id` = bonus id, 0 for none, which fits the existing integer column. Auctions with more than one bonus id are left out and counted; none have been seen. Its `modifiers` (type 28) do not separate prices and are ignored. Still open: whether an Auctioneer export identifies a suffix by the same bonus id, or by a suffix factor or unique id. Needs a real export.
 - **Q-02: all-time lows and highs.** Still open from ADR-001; needs a real export.
 - **Q-03: Authentik refresh tokens.** Confirm against the live Authentik that a refresh returns current `groups` and rotates the refresh token, and pick the refresh-token lifetime, which caps how long an idle member stays signed in.
-- **Q-04: item names.** If names come from Blizzard's API they fall under the 30-day rule. The `auctions.items` table has no source column yet.
+- **Q-04: item names.** Answered 2026-12-22 (ADR-003): names from Blizzard's API live in `auctions.api_item_names` under the 30-day rule, never in `auctions.items`. Readers prefer `auctions.items` (for names an upload can supply later), then Blizzard's live name, then "Item <id>". About a third of listed items have no name in Blizzard's API.
 - **Q-05: consent screen.** Kept from Cigar Journal. For one small group it may be one click too many; it also shows what an agent may do.
 - **Q-06: seed data in production.** The `seed` role exists. Whether the first deployment runs it, and when to remove the sample scans, is the deployment story's call.
 - **Q-07: registration abuse.** Client registration has no rate limit, and unused clients and expired authorization rows are never pruned. A limit at the ingress and a periodic prune are the follow-up.
