@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { users } from "@wow/db";
+import { createDatabase, users } from "@wow/db";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
 import { seedSampleData } from "@wow/auctions";
 import { revokeUserAccess } from "@wow/auth";
@@ -171,11 +171,11 @@ describe("tools", () => {
   it("searches items in the default market, within the cap", async () => {
     const { data } = await callTool(token, "auctions_search_items", { query: "cloth" });
     expect(data!.market).toBe("us-normal-alliance");
-    const items = data!.items as { name: string; lowestUnitBuyout: { copper: number; text: string } | null }[];
+    const items = data!.items as { name: string; scan: { lowestUnitBuyout: { copper: number; text: string } | null } | null }[];
     expect(items.map((i) => i.name)).toContain("Linen Cloth");
     const linen = items.find((i) => i.name === "Linen Cloth")!;
-    expect(Number.isInteger(linen.lowestUnitBuyout!.copper)).toBe(true);
-    expect(linen.lowestUnitBuyout!.text).toMatch(/c$/);
+    expect(Number.isInteger(linen.scan!.lowestUnitBuyout!.copper)).toBe(true);
+    expect(linen.scan!.lowestUnitBuyout!.text).toMatch(/c$/);
 
     const many = await callTool(token, "auctions_search_items", { query: "e", limit: AUCTION_TOOL_LIMITS.searchMax });
     expect((many.data!.items as unknown[]).length).toBeLessThanOrEqual(AUCTION_TOOL_LIMITS.searchMax);
@@ -187,18 +187,74 @@ describe("tools", () => {
     const { data } = await callTool(token, "auctions_get_item_price", { itemId: 990001, market: "us-normal-horde" });
     expect((data!.item as { name: string }).name).toBe("Trailworn Cloak");
     expect(data!.market).toBe("us-normal-horde");
-    const variants = data!.variants as { suffixName: string; sampleData: boolean; scanAgeHours: number }[];
-    const unseen = data!.unseenVariants as unknown[];
-    expect(variants.length + unseen.length).toBe(3);
-    expect(variants.every((v) => v.sampleData && v.scanAgeHours >= 0)).toBe(true);
+    const scan = data!.scan as { variants: { suffixName: string; sampleData: boolean; scanAgeHours: number }[]; unseenVariants: unknown[] };
+    expect(scan.variants.length + scan.unseenVariants.length).toBe(3);
+    expect(scan.variants.every((v) => v.sampleData && v.scanAgeHours >= 0)).toBe(true);
+    expect(data!.blizzard).toBeNull();
   });
 
-  it("returns bounded history", async () => {
-    const { data } = await callTool(token, "auctions_get_item_history", { itemId: 2589, days: 45, limit: 7 });
+  it("returns bounded scan history", async () => {
+    const { data } = await callTool(token, "auctions_get_item_history", { itemId: 2589, source: "scans", days: 45, limit: 7 });
+    expect(data!.source).toBe("scans");
     expect((data!.points as unknown[]).length).toBe(7);
     expect(data!.truncated).toBe(true);
     const tooLong = await callTool(token, "auctions_get_item_history", { itemId: 2589, limit: 10_000 });
     expect(tooLong.isError || tooLong.error).toBeTruthy();
+  });
+
+  describe("with Blizzard data", () => {
+    // Made-up Blizzard rows for the default market: Linen Cloth (a seed item)
+    // and an item only Blizzard lists, with a bonus-id variant.
+    const dataAt = new Date(Date.now() - 30 * 60 * 1000);
+    beforeAll(async () => {
+      const { pool: client } = createDatabase(pg.url);
+      const market = await client.query("SELECT id FROM auctions.markets WHERE slug = 'us-normal-alliance'");
+      const marketId = Number(market.rows[0].id);
+      const snap = await client.query(
+        `INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at, house_id, auctions_modified_at, commodities_modified_at)
+         VALUES ($1, now(), now() + interval '29 days', 4001, $2, $2) RETURNING id`,
+        [marketId, dataAt],
+      );
+      await client.query(
+        `INSERT INTO auctions.api_item_prices
+           (snapshot_id, market_id, fetched_at, expires_at, item_id, suffix_id, auctions, quantity, min_unit_buyout, median_unit_buyout)
+         SELECT s.id, s.market_id, s.fetched_at, s.expires_at, v.item_id, v.suffix_id, v.auctions, v.quantity, v.min, v.median
+           FROM auctions.api_snapshots s,
+                (VALUES (2589, 0, 30, 600, 12, 15), (900801, 0, 2, 2, 7000, 7500), (900801, 7001, 1, 1, 9000, 9000))
+                  AS v (item_id, suffix_id, auctions, quantity, min, median)
+          WHERE s.id = $1`,
+        [snap.rows[0].id],
+      );
+      await client.end();
+    });
+
+    it("lists the market's Blizzard data time", async () => {
+      const { data } = await callTool(token, "auctions_list_markets");
+      const [alliance] = data!.markets as { blizzard: { source: string; dataAt: string } | null }[];
+      expect(alliance!.blizzard).toMatchObject({ source: "Blizzard", dataAt: dataAt.toISOString() });
+    });
+
+    it("names Blizzard as the source of each Blizzard price", async () => {
+      const { data } = await callTool(token, "auctions_search_items", { query: "linen" });
+      const [linen] = data!.items as { blizzard: { source: string; lowestUnitBuyout: { copper: number } }; scan: { sampleData: boolean } }[];
+      expect(linen!.blizzard).toMatchObject({ source: "Blizzard", lowestUnitBuyout: { copper: 12 } });
+      expect(linen!.scan.sampleData).toBe(true);
+
+      const price = await callTool(token, "auctions_get_item_price", { itemId: 900801 });
+      expect(price.data!.item).toMatchObject({ name: "Item 900801", nameKnown: false });
+      const blizzard = price.data!.blizzard as { source: string; variants: { suffixId: number; variant: string }[] };
+      expect(blizzard.source).toBe("Blizzard");
+      expect(blizzard.variants.map((v) => v.variant)).toEqual(["No bonus", "Bonus 7001"]);
+      expect((price.data!.scan as { variants: unknown[] }).variants).toEqual([]);
+    });
+
+    it("returns Blizzard history by default, at most 30 days", async () => {
+      const { data } = await callTool(token, "auctions_get_item_history", { itemId: 900801, suffixId: 7001, days: 90 });
+      expect(data).toMatchObject({ source: "Blizzard", days: 30, variant: { suffixId: 7001, variant: "Bonus 7001" } });
+      expect(data!.points).toEqual([
+        { dataAt: dataAt.toISOString(), minUnitBuyout: 9000, medianUnitBuyout: 9000, quantity: 1, auctions: 1 },
+      ]);
+    });
   });
 
   it("explains unknown markets and items", async () => {
