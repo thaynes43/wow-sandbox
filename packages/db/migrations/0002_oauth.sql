@@ -43,6 +43,8 @@ CREATE TABLE oauth_authorization_code (
   code_challenge_method text NOT NULL,
   expires_at            timestamptz NOT NULL,
   consumed_at           timestamptz,
+  -- The token family this code issued; a replayed code revokes it.
+  family_id             uuid,
   created_at            timestamptz NOT NULL DEFAULT now()
 );
 

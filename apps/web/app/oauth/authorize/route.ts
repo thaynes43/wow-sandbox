@@ -12,7 +12,8 @@ import { escapeHtml } from "@/lib/oauth-http";
 // Authorization endpoint (RFC 6749 §4.1.1, PKCE, RFC 8707), ported from Cigar
 // Journal. It needs a signed-in group member: anyone else goes to sign-in, and
 // sign-in refuses people outside the group. Client and redirect errors are not
-// safe to send to an untrusted callback, so they render a page.
+// safe to send to an untrusted callback, so they render a page; other errors
+// go back to the client only once the visitor is signed in.
 export const dynamic = "force-dynamic";
 
 function errorPage(message: string, status = 400): Response {
@@ -42,6 +43,20 @@ export async function GET(req: Request): Promise<Response> {
     return errorPage(error instanceof OAuthError ? error.description : "Invalid authorization request");
   }
 
+  // Sign-in comes before anything is sent back to the client. Anyone can
+  // register a client and its redirect URI, so an error redirect for a
+  // signed-out visitor would make this an open redirect on the site's address.
+  const runtime = getAuthRuntime();
+  if (!runtime) return errorPage("Sign-in is not configured on this site.", 503);
+  const viewer = await runtime.getViewer(req.headers);
+  if (viewer.status === "unavailable") return errorPage("Your access cannot be confirmed right now. Try again shortly.", 503);
+  if (viewer.status !== "signed_in") {
+    // issuerOrigin, not url.origin: behind the ingress req.url carries the
+    // pod's listen address.
+    const next = `${url.pathname}${url.search}`;
+    return Response.redirect(new URL(`/signin?next=${encodeURIComponent(next)}`, issuerOrigin()).href, 302);
+  }
+
   let validated;
   try {
     validated = validateAuthorizationParams({
@@ -53,17 +68,6 @@ export async function GET(req: Request): Promise<Response> {
     });
   } catch (error) {
     return redirectBackWithError(redirectUri!, error, state);
-  }
-
-  const runtime = getAuthRuntime();
-  if (!runtime) return errorPage("Sign-in is not configured on this site.", 503);
-  const viewer = await runtime.getViewer(req.headers);
-  if (viewer.status === "unavailable") return errorPage("Your access cannot be confirmed right now. Try again shortly.", 503);
-  if (viewer.status !== "signed_in") {
-    // issuerOrigin, not url.origin: behind the ingress req.url carries the
-    // pod's listen address.
-    const next = `${url.pathname}${url.search}`;
-    return Response.redirect(new URL(`/signin?next=${encodeURIComponent(next)}`, issuerOrigin()).href, 302);
   }
 
   const { txnId } = await createAuthorizationTransaction(db, {

@@ -121,6 +121,38 @@ describe("authorization", () => {
   });
 });
 
+describe("registration", () => {
+  it("accepts https and loopback http redirects", async () => {
+    await expect(registerClient(db, { redirect_uris: ["https://agent.example.test/cb"] })).resolves.toBeTruthy();
+    await expect(registerClient(db, { redirect_uris: ["http://127.0.0.1:43123/callback"] })).resolves.toBeTruthy();
+    await expect(registerClient(db, { redirect_uris: ["http://localhost/callback"] })).resolves.toBeTruthy();
+  });
+
+  it("refuses plain http elsewhere, fragments, and oversized or odd metadata", async () => {
+    const refused = [
+      { redirect_uris: ["http://agent.example.test/cb"] },
+      { redirect_uris: ["https://agent.example.test/cb#frag"] },
+      { redirect_uris: ["javascript:alert(1)"] },
+      { redirect_uris: Array.from({ length: 11 }, (_, i) => `https://agent.example.test/${i}`) },
+      { redirect_uris: [`https://agent.example.test/${"a".repeat(2001)}`] },
+      { redirect_uris: [REDIRECT], client_name: "x".repeat(101) },
+      { redirect_uris: [REDIRECT], grant_types: ["client_credentials"] },
+      { redirect_uris: [REDIRECT], response_types: ["token"] },
+      { redirect_uris: [REDIRECT], scope: "x".repeat(201) },
+    ];
+    for (const req of refused) {
+      await expect(registerClient(db, req)).rejects.toBeInstanceOf(OAuthError);
+    }
+  });
+
+  it("shows the consent screen where the code will go", async () => {
+    const client = await newClient();
+    const validated = validateAuthorizationParams({ responseType: "code", codeChallenge: "c", codeChallengeMethod: "S256" });
+    const { txnId } = await createAuthorizationTransaction(db, { client, userId, redirectUri: REDIRECT, validated });
+    expect((await getConsentView(db, txnId))?.redirectHost).toBe("client.example.test");
+  });
+});
+
 describe("tokens", () => {
   it("exchanges a code once, and the access token validates for /mcp", async () => {
     const client = await newClient();
@@ -132,6 +164,21 @@ describe("tokens", () => {
     expect(valid).toMatchObject({ ok: true, userId });
     await expectOAuthError(
       exchangeAuthorizationCode(db, { client, code, codeVerifier: verifier, checkAccess: allow }),
+      "invalid_grant",
+    );
+  });
+
+  it("revokes what a code issued when the code is used again", async () => {
+    const client = await newClient();
+    const { code, verifier } = await authorize(client);
+    const tokens = await exchangeAuthorizationCode(db, { client, code, codeVerifier: verifier, checkAccess: allow });
+    await expectOAuthError(
+      exchangeAuthorizationCode(db, { client, code, codeVerifier: verifier, checkAccess: allow }),
+      "invalid_grant",
+    );
+    expect(await validateAccessToken(db, tokens.access_token)).toEqual({ ok: false, error: "invalid_token" });
+    await expectOAuthError(
+      exchangeRefreshToken(db, { client, refreshToken: tokens.refresh_token!, checkAccess: allow }),
       "invalid_grant",
     );
   });

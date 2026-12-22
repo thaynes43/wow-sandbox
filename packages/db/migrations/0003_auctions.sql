@@ -125,10 +125,22 @@ CREATE INDEX api_item_prices_expires_idx ON auctions.api_item_prices (expires_at
 CREATE INDEX api_item_prices_lookup_idx ON auctions.api_item_prices (market_id, item_id, suffix_id);
 
 -- The CHECKs bound expiry relative to fetched_at; this bounds it relative to
--- the clock, so a future-dated fetched_at cannot stretch a row's life.
+-- the clock, so a future-dated fetched_at cannot stretch a row's life. On an
+-- update, fetched_at is fixed and expiry can only move earlier, so re-stamping
+-- a row cannot keep it past 30 days either; fresh data is a new snapshot.
 CREATE FUNCTION auctions.api_expiry_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.fetched_at IS DISTINCT FROM OLD.fetched_at THEN
+      RAISE EXCEPTION 'API data cannot be re-dated; insert a new snapshot'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.expires_at > OLD.expires_at THEN
+      RAISE EXCEPTION 'API data expiry can only move earlier'
+        USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
   IF NEW.fetched_at > now() + interval '5 minutes' THEN
     RAISE EXCEPTION 'API data cannot be fetched in the future (fetched_at %)', NEW.fetched_at
       USING ERRCODE = 'check_violation';

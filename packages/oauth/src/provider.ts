@@ -100,11 +100,19 @@ function asStringArray(value: unknown): string[] | null {
   return value as string[];
 }
 
+// Registration is open to anyone (RFC 7591), so everything it stores is bounded.
+export const REGISTRATION_LIMITS = { redirectUris: 10, uriLength: 2000, clientName: 100, scope: 200 } as const;
+const GRANT_TYPES = ["authorization_code", "refresh_token"];
+const RESPONSE_TYPES = ["code"];
+
 function isValidRedirectUri(uri: string): boolean {
+  if (uri.length > REGISTRATION_LIMITS.uriLength) return false;
   try {
     const u = new URL(uri);
-    // http (localhost callbacks — Codex) and https (ChatGPT, pasted URLs).
-    return u.protocol === "https:" || u.protocol === "http:";
+    if (u.hash) return false; // RFC 6749 §3.1.2: no fragment.
+    // https anywhere; plain http only back to this device (native agents such
+    // as Codex and Claude Code listen on a loopback port).
+    return u.protocol === "https:" || (u.protocol === "http:" && isLoopbackHost(u.hostname));
   } catch {
     return false;
   }
@@ -156,19 +164,36 @@ export async function registerClient(
   if (!redirectUris || redirectUris.length === 0) {
     throw invalidRedirectUri("redirect_uris is required and must be a non-empty array");
   }
+  if (redirectUris.length > REGISTRATION_LIMITS.redirectUris) {
+    throw invalidRedirectUri(`At most ${REGISTRATION_LIMITS.redirectUris} redirect_uris`);
+  }
   for (const uri of redirectUris) {
-    if (!isValidRedirectUri(uri)) throw invalidRedirectUri(`Invalid redirect_uri: ${uri}`);
+    if (!isValidRedirectUri(uri)) {
+      throw invalidRedirectUri("Each redirect_uri must be https, or http on a loopback address, with no fragment");
+    }
   }
 
-  const clientName = typeof req.client_name === "string" ? req.client_name : undefined;
+  const clientName = typeof req.client_name === "string" ? req.client_name.trim() || undefined : undefined;
+  if (clientName && clientName.length > REGISTRATION_LIMITS.clientName) {
+    throw invalidClientMetadata(`client_name is longer than ${REGISTRATION_LIMITS.clientName} characters`);
+  }
   const authMethod =
     typeof req.token_endpoint_auth_method === "string" ? req.token_endpoint_auth_method : "none";
   if (!["none", "client_secret_post", "client_secret_basic"].includes(authMethod)) {
     throw invalidClientMetadata(`Unsupported token_endpoint_auth_method: ${authMethod}`);
   }
-  const grantTypes = asStringArray(req.grant_types) ?? ["authorization_code", "refresh_token"];
-  const responseTypes = asStringArray(req.response_types) ?? ["code"];
+  const grantTypes = asStringArray(req.grant_types) ?? [...GRANT_TYPES];
+  const responseTypes = asStringArray(req.response_types) ?? [...RESPONSE_TYPES];
+  if (grantTypes.length === 0 || grantTypes.some((g) => !GRANT_TYPES.includes(g))) {
+    throw invalidClientMetadata(`grant_types must be drawn from ${GRANT_TYPES.join(", ")}`);
+  }
+  if (responseTypes.length === 0 || responseTypes.some((r) => !RESPONSE_TYPES.includes(r))) {
+    throw invalidClientMetadata("response_types must be [\"code\"]");
+  }
   const scope = typeof req.scope === "string" ? req.scope : undefined;
+  if (scope && scope.length > REGISTRATION_LIMITS.scope) {
+    throw invalidClientMetadata(`scope is longer than ${REGISTRATION_LIMITS.scope} characters`);
+  }
 
   const clientId = randomClientId();
   // Public clients (auth method "none") prove themselves with PKCE and carry no
@@ -350,6 +375,8 @@ export interface ConsentView {
   txnId: string;
   clientId: string;
   clientName: string;
+  /** Where approval sends the code: a host name, or null for this device (loopback). */
+  redirectHost: string | null;
   userId: string;
   resource: string;
   scopes: { scope: string; description: string }[];
@@ -371,6 +398,7 @@ export async function getConsentView(db: Db, txnId: string): Promise<ConsentView
       id: oauthAuthorization.id,
       clientId: oauthAuthorization.clientId,
       clientName: oauthClient.clientName,
+      redirectUri: oauthAuthorization.redirectUri,
       userId: oauthAuthorization.userId,
       resource: oauthAuthorization.resource,
       scopes: oauthAuthorization.scopes,
@@ -384,10 +412,12 @@ export async function getConsentView(db: Db, txnId: string): Promise<ConsentView
   const row = rows[0];
   if (!row) return undefined;
   if (row.expiresAt.getTime() <= Date.now()) return undefined;
+  const redirectHostname = new URL(row.redirectUri).hostname;
   return {
     txnId: row.id,
     clientId: row.clientId,
     clientName: row.clientName ?? row.clientId,
+    redirectHost: isLoopbackHost(redirectHostname) ? null : redirectHostname,
     userId: row.userId,
     resource: row.resource,
     scopes: row.scopes.map((scope) => ({
@@ -544,6 +574,8 @@ export async function exchangeAuthorizationCode(
   const rec = rows[0];
   if (!rec) throw invalidGrant("Invalid authorization code");
   if (rec.consumedAt) {
+    // RFC 6749 §4.1.2: a reused code revokes the tokens it already issued.
+    if (rec.familyId) await revokeFamily(db, rec.familyId);
     authEvent("code_replayed", { clientId: client.clientId });
     throw invalidGrant("Authorization code already used");
   }
@@ -566,22 +598,21 @@ export async function exchangeAuthorizationCode(
   }
   await requireAccess(checkAccess, rec.userId, client.clientId);
 
-  return db.transaction(async (tx) => {
-    // Consume atomically — the conditional UPDATE closes the single-use race.
+  const familyId = randomUUID();
+  const outcome = await db.transaction(async (tx) => {
+    // Consume atomically: the conditional UPDATE closes the single-use race.
     const consumed = await tx
       .update(oauthAuthorizationCode)
-      .set({ consumedAt: new Date() })
+      .set({ consumedAt: new Date(), familyId })
       .where(and(eq(oauthAuthorizationCode.id, rec.id), isNull(oauthAuthorizationCode.consumedAt)))
       .returning({ id: oauthAuthorizationCode.id });
-    if (consumed.length === 0) {
-      authEvent("code_replayed", { clientId: client.clientId });
-      throw invalidGrant("Authorization code already used");
-    }
+    if (consumed.length === 0) return { replayed: true as const };
     const tokens = await issueTokenPair(tx, {
       clientId: client.clientId,
       userId: rec.userId,
       scopes: rec.scopes,
       resource: rec.resource,
+      familyId,
     });
     authEvent("code_exchanged", {
       clientId: client.clientId,
@@ -590,8 +621,21 @@ export async function exchangeAuthorizationCode(
       accessTokenTtlSeconds: ACCESS_TOKEN_TTL_SECONDS,
       offlineAccess: rec.scopes.includes("offline_access"),
     });
-    return tokens;
+    return { replayed: false as const, tokens };
   });
+
+  if (outcome.replayed) {
+    // Lost the race to another exchange of the same code: revoke what it issued.
+    const winner = await db
+      .select({ familyId: oauthAuthorizationCode.familyId })
+      .from(oauthAuthorizationCode)
+      .where(eq(oauthAuthorizationCode.id, rec.id))
+      .limit(1);
+    if (winner[0]?.familyId) await revokeFamily(db, winner[0].familyId);
+    authEvent("code_replayed", { clientId: client.clientId });
+    throw invalidGrant("Authorization code already used");
+  }
+  return outcome.tokens;
 }
 
 /** Revoke a whole refresh chain: its refresh tokens and every access token minted from it. */

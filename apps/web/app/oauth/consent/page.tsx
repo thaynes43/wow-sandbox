@@ -43,7 +43,11 @@ export default async function ConsentPage({
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-xs text-fg-3">Access ends if you leave the group.</p>
+      <p className="mt-4 text-sm">
+        <span className="text-fg-2">Sends access to </span>
+        <span className="font-medium">{view.redirectHost ?? "an app on this device"}</span>
+      </p>
+      <p className="mt-1 text-xs text-fg-3">Allow only if you started this from that agent. Access ends if you leave the group.</p>
       <div className="mt-5 flex gap-2">
         <form action={approveConsent} className="flex-1">
           <input type="hidden" name="txn" value={view.txnId} />

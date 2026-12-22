@@ -196,8 +196,16 @@ export function createMembershipChecker(deps: MembershipDeps) {
           } else if (!verdict.ok) {
             outcome = { result: "revoked", revokeReason: verdict.reason };
           } else {
-            await deps.db.update(users).set({ membershipCheckedAt: new Date() }).where(eq(users.id, userId));
-            outcome = { result: "ok" };
+            // Only while the grant is still stored: a revocation that landed
+            // meanwhile cleared it, and must not be undone by this stamp.
+            const stamped = await deps.db.execute(sql`
+              UPDATE users SET membership_checked_at = now()
+               WHERE id = ${userId}
+                 AND EXISTS (SELECT 1 FROM account
+                              WHERE user_id = ${userId}
+                                AND provider_id = ${AUTHENTIK_PROVIDER_ID}
+                                AND refresh_token IS NOT NULL)`);
+            outcome = stamped.rowCount === 1 ? { result: "ok" } : { result: "revoked", revokeReason: "revoked_meanwhile" };
           }
         }
       }

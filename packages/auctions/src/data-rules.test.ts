@@ -104,8 +104,35 @@ describe("API data expiry", () => {
     const id = await snapshot("-1 day", "1 day");
     await rejects(
       sql`UPDATE auctions.api_snapshots SET expires_at = now() + interval '40 days' WHERE id = ${id}`,
-      /expiry_window|expire within 30 days/,
+      /expiry_window|expire within 30 days|only move earlier/,
     );
+  });
+
+  it("rejects re-stamping an old row to keep it another 30 days", async () => {
+    const id = await snapshot("-29 days", "1 day");
+    await price(id, 2589);
+    await rejects(
+      sql`UPDATE auctions.api_snapshots SET fetched_at = now(), expires_at = now() + interval '30 days' WHERE id = ${id}`,
+      /re-dated/,
+    );
+    await rejects(
+      sql`UPDATE auctions.api_item_prices SET fetched_at = now(), expires_at = now() + interval '30 days' WHERE snapshot_id = ${id}`,
+      /re-dated|foreign key/,
+    );
+    await rejects(
+      sql`UPDATE auctions.api_snapshots SET expires_at = expires_at + interval '1 hour' WHERE id = ${id}`,
+      /only move earlier/,
+    );
+  });
+
+  it("allows moving an expiry earlier, and the price rows follow", async () => {
+    const id = await snapshot("-2 days", "5 days");
+    await price(id, 2589);
+    await pg.db.execute(sql`UPDATE auctions.api_snapshots SET expires_at = now() + interval '1 day' WHERE id = ${id}`);
+    const rows = await pg.db.execute(sql`
+      SELECT (p.expires_at = s.expires_at) AS same FROM auctions.api_item_prices p
+        JOIN auctions.api_snapshots s ON s.id = p.snapshot_id WHERE s.id = ${id}`);
+    expect(rows.rows[0]!.same).toBe(true);
   });
 
   it("keeps a price row's expiry equal to its snapshot's", async () => {

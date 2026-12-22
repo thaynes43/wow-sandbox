@@ -42,10 +42,15 @@ export function parseClientAuth(req: Request, form: FormData): { clientId?: stri
     const decoded = Buffer.from(auth.slice(6), "base64").toString("utf8");
     const index = decoded.indexOf(":");
     if (index >= 0) {
-      return {
-        clientId: decodeURIComponent(decoded.slice(0, index)),
-        clientSecret: decodeURIComponent(decoded.slice(index + 1)),
-      };
+      try {
+        return {
+          clientId: decodeURIComponent(decoded.slice(0, index)),
+          clientSecret: decodeURIComponent(decoded.slice(index + 1)),
+        };
+      } catch {
+        // A malformed escape is a bad credential (401 invalid_client), not a server fault.
+        return {};
+      }
     }
   }
   return {};

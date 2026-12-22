@@ -51,6 +51,8 @@ export const oauthAuthorizationCode = pgTable("oauth_authorization_code", {
   codeChallengeMethod: text("code_challenge_method").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  // The token family the code issued, so a replay can revoke it.
+  familyId: uuid("family_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

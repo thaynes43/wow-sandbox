@@ -128,7 +128,31 @@ export function createAuth(config: AuthConfig, db: Database) {
         }
       }),
     },
-    disabledPaths: ["/link-social", "/unlink-account", "/delete-user", "/update-user", "/change-email"],
+    // Only sign-in, the callback, the session and sign-out are used. In
+    // particular /get-access-token and /refresh-token would hand the browser the
+    // decrypted Authentik tokens and rotate them outside the membership lock.
+    disabledPaths: [
+      "/account-info",
+      "/change-email",
+      "/change-password",
+      "/delete-user",
+      "/delete-user/callback",
+      "/get-access-token",
+      "/link-social",
+      "/list-accounts",
+      "/refresh-token",
+      "/request-password-reset",
+      "/reset-password",
+      "/reset-password/:token",
+      "/send-verification-email",
+      "/sign-in/email",
+      "/sign-up/email",
+      "/unlink-account",
+      "/update-session",
+      "/update-user",
+      "/verify-email",
+      "/verify-password",
+    ],
     databaseHooks: {
       user: {
         create: {

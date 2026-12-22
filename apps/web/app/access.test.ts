@@ -208,6 +208,45 @@ describe("someone outside the group", () => {
   });
 });
 
+describe("the OAuth endpoints", () => {
+  it("never redirect a signed-out visitor to a registered client, even on a bad request", async () => {
+    const clientId = await registerAgent();
+    // No response_type: invalid, but the visitor is not signed in.
+    const res = await routes.authorize.GET(
+      new Request(`${BASE}/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(AGENT_REDIRECT)}`),
+    );
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location")!).origin).toBe(BASE);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/signin");
+  });
+
+  it("refuse an oversized registration body", async () => {
+    const res = await routes.register.POST(
+      new Request(`${BASE}/oauth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ redirect_uris: [AGENT_REDIRECT], client_name: "x".repeat(20_000) }),
+      }),
+    );
+    expect(res.status).toBe(413);
+  });
+
+  it("answer a malformed Basic header with 401, not 500", async () => {
+    const res = await routes.token.POST(
+      new Request(`${BASE}/oauth/token`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: `Basic ${Buffer.from("%E0%A4%A:secret").toString("base64")}`,
+        },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: "x" }),
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as { error: string }).error).toBe("invalid_client");
+  });
+});
+
 describe("a member", () => {
   it("signs in, connects an agent, and the agent's token is valid for /mcp", async () => {
     const { location, jar } = await signIn("member");
