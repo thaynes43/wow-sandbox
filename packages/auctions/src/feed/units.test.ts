@@ -54,7 +54,13 @@ describe("FEED_HOUSES", () => {
 
   it("checks the tuning values", () => {
     const config = readFeedConfig({ FEED_HOUSES: "us-normal-alliance=4001", ...KEY });
-    expect(config).toMatchObject({ minListings: 1000, minRatio: 0.5, nameBudget: 400, namePauseMs: 250 });
+    expect(config).toMatchObject({ minListings: 1000, minRatio: 0.5, ratioGraceHours: 3, nameBudget: 400, namePauseMs: 250 });
+    expect(readFeedConfig({ FEED_HOUSES: "us-normal-alliance=4001", ...KEY, FEED_RATIO_GRACE_HOURS: "6" }).ratioGraceHours).toBe(6);
+    for (const bad of ["0", "-1", "two", "721"]) {
+      expect(() => readFeedConfig({ FEED_HOUSES: "us-normal-alliance=4001", ...KEY, FEED_RATIO_GRACE_HOURS: bad }), bad).toThrow(
+        /FEED_RATIO_GRACE_HOURS/,
+      );
+    }
     expect(() => readFeedConfig({ FEED_HOUSES: "us-normal-alliance=4001", ...KEY, FEED_MIN_RATIO: "2" })).toThrow(/between 0 and 1/);
     expect(() => readFeedConfig({ FEED_HOUSES: "us-normal-alliance=4001", ...KEY, FEED_NAME_BUDGET: "-1" })).toThrow(/whole number/);
   });
