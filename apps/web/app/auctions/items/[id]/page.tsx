@@ -10,17 +10,21 @@ import {
   getItemOverview,
   getItemPrices,
   getItemRecords,
+  getLatestPriceLevels,
   variantLabel,
 } from "@wow/auctions";
 import { formatCount, formatDateTime } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
 import { BlizzardSource, PartialBadge, ScanAge, SampleBadge } from "../../_components/badges";
+import { Change } from "../../_components/change";
+import { CheapestListings } from "../../_components/cheapest-listings";
 import { ItemCard } from "../../_components/item-card";
 import { ItemName } from "../../_components/item-name";
 import { MarketSwitcher } from "../../_components/market-switcher";
 import { Money } from "../../_components/money";
 import { PriceChart } from "../../_components/price-chart";
 import { Records } from "../../_components/records";
+import { VariantTable } from "../../_components/variant-table";
 import { param, resolveMarket } from "../../_lib/market";
 
 export const dynamic = "force-dynamic";
@@ -74,7 +78,7 @@ export default async function ItemPage({ params, searchParams }: { params: Param
   const scanDays = SCAN_RANGES.find((r) => r.days === Number(param(search.d)))?.days ?? 30;
 
   const details = await findItemDetails(db, item.id);
-  const [blizzard, blizzardHistory, prices, scanHistory, records] = market
+  const [blizzard, blizzardHistory, prices, scanHistory, records, levels] = market
     ? await Promise.all([
         getBlizzardItemPrices(db, { itemId: item.id, marketId: market.id }),
         variant
@@ -83,8 +87,10 @@ export default async function ItemPage({ params, searchParams }: { params: Param
         getItemPrices(db, { itemId: item.id, marketId: market.id }),
         variant ? getItemHistory(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id, days: scanDays }) : null,
         variant ? getItemRecords(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id }) : null,
+        getLatestPriceLevels(db, { marketId: market.id, itemIds: [item.id] }),
       ])
-    : [null, null, [], null, null];
+    : [null, null, [], null, null, []];
+  const cheapest = variant ? (levels.find((l) => l.suffixId === variant.suffixId) ?? null) : null;
   const blizzardLatest = variant ? (blizzard?.variants.find((v) => v.suffixId === variant.suffixId) ?? null) : null;
   const latest = variant ? (prices.find((p) => p.suffixId === variant.suffixId) ?? null) : null;
   // Scan sections appear only where this item has scan data.
@@ -132,26 +138,23 @@ export default async function ItemPage({ params, searchParams }: { params: Param
       </div>
 
       {item.variants.length > 1 ? (
-        <nav aria-label="Variants" className="-mx-4 overflow-x-auto px-4">
-          <ul className="flex gap-1.5">
-            {item.variants.map((v) => {
-              const current = v.suffixId === variant?.suffixId;
-              return (
-                <li key={v.suffixId}>
-                  <Link
-                    href={href({ s: v.suffixId })}
-                    aria-current={current ? "page" : undefined}
-                    className={`block whitespace-nowrap rounded-md border px-2.5 py-1 text-sm no-underline ${
-                      current ? "border-line-strong bg-surface-2 font-medium text-fg" : "border-line text-fg-2 hover:bg-surface-2"
-                    }`}
-                  >
-                    {variantLabel(v.suffixId, v.suffixName)}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+        <VariantTable
+          rows={item.variants.map((v) => {
+            const from = blizzard?.variants.length ? blizzard.variants : prices;
+            const price = from.find((p) => p.suffixId === v.suffixId);
+            return {
+              suffixId: v.suffixId,
+              label: variantLabel(v.suffixId, v.suffixName),
+              min: price?.minUnitBuyout ?? null,
+              median: price?.medianUnitBuyout ?? null,
+              quantity: price?.quantity ?? 0,
+              change: price && "change" in price ? price.change : null,
+            };
+          })}
+          current={variant?.suffixId ?? null}
+          comparedHours={blizzard?.variants.length ? (blizzard.comparison?.hours ?? null) : null}
+          href={(s) => href({ s })}
+        />
       ) : null}
 
       <section aria-label="What it does" className={details.status === "found" ? "item-card w-fit min-w-56 max-w-sm p-3 text-sm" : "text-sm"}>
@@ -174,7 +177,7 @@ export default async function ItemPage({ params, searchParams }: { params: Param
           ) : null}
         </div>
         {blizzardLatest ? (
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
             <div>
               <dt className="text-xs text-fg-3">Lowest buyout</dt>
               <dd className="mt-0.5 text-xl font-semibold">
@@ -194,11 +197,24 @@ export default async function ItemPage({ params, searchParams }: { params: Param
                 {blizzardLatest.auctions === 1 ? "auction" : "auctions"}
               </dd>
             </div>
+            {blizzard?.comparison && blizzardLatest.change !== null ? (
+              <div>
+                <dt className="text-xs text-fg-3">Change, {blizzard.comparison.hours} h</dt>
+                <dd className="mt-0.5 text-base" title={`Since ${formatDateTime(blizzard.comparison.dataAt)}`}>
+                  <Change percent={blizzardLatest.change} />
+                  <span className="block text-xs text-fg-3">third-cheapest auction</span>
+                </dd>
+              </div>
+            ) : null}
           </dl>
         ) : (
           <p className="mt-2 text-sm text-fg-2">{blizzard ? "Not listed right now." : "No Blizzard data for this market yet."}</p>
         )}
       </section>
+
+      {cheapest ? (
+        <CheapestListings levels={cheapest} partial={cheapest.source !== "blizzard" && market !== null && !market.latestScanComplete} />
+      ) : null}
 
       {blizzardHistory ? (
         <section aria-labelledby="blizzard-history" className="rounded-lg border border-line bg-surface p-4">

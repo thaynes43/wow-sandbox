@@ -226,6 +226,9 @@ describe("a partial scan", () => {
   });
 });
 
+/** The auction browser's ranking prices, which nothing here reads (ADR-006). */
+const unranked = { thirdUnitBuyout: null, middleUnitBuyout: null };
+
 describe("the comparison with Blizzard", () => {
   /** Puts a made-up house into the API tables as the feed would. */
   async function blizzardHas(slug: "us-normal-alliance" | "us-pvp-alliance", options: { seed: number; at: number }) {
@@ -237,7 +240,7 @@ describe("the comparison with Blizzard", () => {
     const when = new Date(options.at * 1000);
     await writeSnapshot(pg.db, {
       marketId: id, houseId: 1, fetchedAt: new Date(), auctionsModifiedAt: when, commoditiesModifiedAt: when,
-      auctionCount: 1, commodityCount: 1, skippedCount: 0, rows, levels: [],
+      auctionCount: 1, commodityCount: 1, skippedCount: 0, rows: rows.map((r) => ({ ...r, ...unranked })), levels: [],
     });
   }
   const send = (seed: number, moved: number, at: number) =>
@@ -320,7 +323,7 @@ describe("names from uploads", () => {
     const id = await marketId();
     await writeSnapshot(pg.db, {
       marketId: id, houseId: 1, fetchedAt: new Date(), auctionsModifiedAt: null, commoditiesModifiedAt: null, auctionCount: 1, commodityCount: 0, skippedCount: 0,
-      rows: [{ itemId: 900_777, suffixId: 13_901, auctions: 1, quantity: 1, minUnitBuyout: 5, medianUnitBuyout: 5 }], levels: [],
+      rows: [{ itemId: 900_777, suffixId: 13_901, auctions: 1, quantity: 1, minUnitBuyout: 5, medianUnitBuyout: 5, ...unranked }], levels: [],
     });
     expect((await getItemOverview(pg.db, 900_777, id))!.variants).toEqual([{ suffixId: 13_901, suffixName: "of the Stoat" }]);
     // A later scan's new variant is named without saying so again.
@@ -485,7 +488,7 @@ describe("all-time records", () => {
     expect(await getItemRecords(pg.db, { itemId: 2589, suffixId: 0, marketId: horde })).toBeNull();
     await writeSnapshot(pg.db, {
       marketId: horde, houseId: 1, fetchedAt: new Date(), auctionsModifiedAt: null, commoditiesModifiedAt: null, auctionCount: 1, commodityCount: 0, skippedCount: 0,
-      rows: [{ itemId: 900_001, suffixId: 0, auctions: 9, quantity: 9, minUnitBuyout: 1, medianUnitBuyout: 1 }], levels: [],
+      rows: [{ itemId: 900_001, suffixId: 0, auctions: 9, quantity: 9, minUnitBuyout: 1, medianUnitBuyout: 1, ...unranked }], levels: [],
     });
     expect(await getItemRecords(pg.db, { itemId: 900_001, suffixId: 0, marketId: horde })).toBeNull();
   });

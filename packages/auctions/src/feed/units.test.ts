@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FeedConfigError, parseHouses, readFeedConfig } from "./config.js";
 import { parseItem } from "./items.js";
-import { Summarizer, weightedMedian } from "./summarize.js";
+import { rankingPrices, Summarizer, weightedMedian } from "./summarize.js";
 
 // Made-up listings and ids throughout.
 
@@ -66,7 +66,19 @@ describe("FEED_HOUSES", () => {
   });
 });
 
+/** Too few auctions for the ranking prices (ADR-006). */
+const unranked = { thirdUnitBuyout: null, middleUnitBuyout: null };
+
 describe("summary", () => {
+  it("ranks a variant by its third-cheapest and middle auction, from five auctions with a buyout", () => {
+    expect(rankingPrices([5, 1, 3, 2])).toEqual(unranked);
+    expect(rankingPrices([50, 10, 30, 20, 40])).toEqual({ thirdUnitBuyout: 30, middleUnitBuyout: 30 });
+    expect(rankingPrices([100, 9, 9, 9, 2, 80, 90, 1])).toEqual({ thirdUnitBuyout: 9, middleUnitBuyout: 9 });
+    const s = new Summarizer();
+    s.addAuctions([...[1, 2, 3, 4].map((buyout) => ({ item: { id: 900001 }, buyout, quantity: 1 })), { item: { id: 900001 }, bid: 1, quantity: 1 }]);
+    expect(s.finish().rows[0]).toMatchObject({ auctions: 5, ...unranked });
+  });
+
   it("keys a listing by item id and bonus id, with per-unit prices", () => {
     const s = new Summarizer();
     s.addAuctions([
@@ -78,9 +90,9 @@ describe("summary", () => {
     ]);
     const out = s.finish();
     expect(out.rows).toEqual([
-      { itemId: 900001, suffixId: 0, auctions: 2, quantity: 2, minUnitBuyout: 300, medianUnitBuyout: 300 },
-      { itemId: 900001, suffixId: 7001, auctions: 2, quantity: 2, minUnitBuyout: 700, medianUnitBuyout: 700 },
-      { itemId: 900002, suffixId: 0, auctions: 1, quantity: 1, minUnitBuyout: null, medianUnitBuyout: null },
+      { itemId: 900001, suffixId: 0, auctions: 2, quantity: 2, minUnitBuyout: 300, medianUnitBuyout: 300, ...unranked },
+      { itemId: 900001, suffixId: 7001, auctions: 2, quantity: 2, minUnitBuyout: 700, medianUnitBuyout: 700, ...unranked },
+      { itemId: 900002, suffixId: 0, auctions: 1, quantity: 1, minUnitBuyout: null, medianUnitBuyout: null, ...unranked },
     ]);
     expect(out).toMatchObject({ auctionCount: 5, commodityCount: 0, bidOnly: 1, invalid: 0, multiBonus: 0 });
   });
@@ -93,7 +105,7 @@ describe("summary", () => {
       { id: 12, item: { id: 900010 }, quantity: 5, unit_price: 90 },
     ]);
     const [row] = s.finish().rows;
-    expect(row).toEqual({ itemId: 900010, suffixId: 0, auctions: 3, quantity: 206, minUnitBuyout: 10, medianUnitBuyout: 25 });
+    expect(row).toEqual({ itemId: 900010, suffixId: 0, auctions: 3, quantity: 206, minUnitBuyout: 10, medianUnitBuyout: 25, ...unranked });
   });
 
   it("leaves out an auction with more than one bonus id on purpose, and counts it", () => {

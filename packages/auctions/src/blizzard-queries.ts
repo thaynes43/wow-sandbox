@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
+import { newestSnapshot, toComparison, type Comparison } from "./browse/comparison.js";
+import { changePercent } from "./browse/ranking.js";
 import { itemLabel, SNAPSHOT_DATA_AT } from "./queries.js";
 
 // Read model for Blizzard's prices (ADR-003). Every query goes through the
@@ -8,7 +10,6 @@ import { itemLabel, SNAPSHOT_DATA_AT } from "./queries.js";
 // and they never mix with uploaded scans.
 
 export const BLIZZARD_LIMITS = {
-  latestMax: 200,
   variantsMax: 100,
   historyDaysDefault: 30,
   historyDaysMax: 30,
@@ -24,24 +25,14 @@ export interface BlizzardSnapshot {
   dataAt: Date;
 }
 
-export interface BlizzardRow {
-  itemId: number;
-  name: string;
-  nameKnown: boolean;
-  quality: number | null;
-  suffixId: number;
-  auctions: number;
-  quantity: number;
-  minUnitBuyout: number | null;
-  medianUnitBuyout: number | null;
-}
-
 export interface BlizzardVariantPrice {
   suffixId: number;
   auctions: number;
   quantity: number;
   minUnitBuyout: number | null;
   medianUnitBuyout: number | null;
+  /** Percent change of the third-cheapest auction since the compared snapshot (ADR-006). */
+  change: number | null;
 }
 
 export interface BlizzardHistoryPoint {
@@ -88,67 +79,45 @@ export async function getLatestBlizzardSnapshot(db: Database, marketId: number):
   return { id: num(row.id), fetchedAt: new Date(row.fetched_at as string), dataAt: new Date(row.data_at as string) };
 }
 
-/** The newest Blizzard data for a market, most-listed first. */
-export async function getLatestBlizzardPrices(
+/** Every variant of one item in the newest Blizzard data for a market. */
+export async function getBlizzardItemPrices(
   db: Database,
-  input: { marketId: number; limit?: number },
-): Promise<{ snapshot: BlizzardSnapshot; rows: BlizzardRow[]; truncated: boolean } | null> {
-  const snapshot = await getLatestBlizzardSnapshot(db, input.marketId);
-  if (!snapshot) return null;
-  const limit = clampInt(input.limit, BLIZZARD_LIMITS.latestMax, 1, BLIZZARD_LIMITS.latestMax);
+  input: { itemId: number; marketId: number },
+): Promise<{ snapshot: BlizzardSnapshot; comparison: Comparison | null; variants: BlizzardVariantPrice[] } | null> {
+  if (!validItemId(input.itemId)) return null;
+  // One statement, so the newest snapshot and the one it is compared with are
+  // the same for every row even while the feed writes.
   const result = await db.execute(sql`
-    SELECT p.item_id, coalesce(i.name, n.name) AS name, coalesce(i.quality, n.quality) AS quality,
-           p.suffix_id, p.auctions, p.quantity, p.min_unit_buyout, p.median_unit_buyout
-      FROM auctions.live_api_item_prices p
-      LEFT JOIN auctions.items i ON i.id = p.item_id
-      LEFT JOIN auctions.live_api_item_names n ON n.item_id = p.item_id AND n.found
-     WHERE p.snapshot_id = ${snapshot.id}
-     ORDER BY p.auctions DESC, p.item_id, p.suffix_id
-     LIMIT ${limit + 1}`);
+    WITH head AS MATERIALIZED (${newestSnapshot(input.marketId)})
+    SELECT head.id, head.fetched_at, head.data_at, head.compared_at, p.*
+      FROM head
+      LEFT JOIN (
+        SELECT now.suffix_id, now.auctions, now.quantity, now.min_unit_buyout, now.median_unit_buyout,
+               now.third_unit_buyout AS third_now, was.third_unit_buyout AS third_before
+          FROM auctions.live_api_item_prices now
+          LEFT JOIN auctions.live_api_item_prices was
+            ON was.snapshot_id = (SELECT compared_id FROM head) AND was.item_id = now.item_id AND was.suffix_id = now.suffix_id
+         WHERE now.snapshot_id = (SELECT id FROM head) AND now.item_id = ${input.itemId}
+         ORDER BY now.suffix_id
+         LIMIT ${BLIZZARD_LIMITS.variantsMax}
+      ) p ON true
+     ORDER BY p.suffix_id`);
+  const head = result.rows[0];
+  if (!head) return null;
+  const dataAt = new Date(head.data_at as string);
   return {
-    snapshot,
-    truncated: result.rows.length > limit,
-    rows: result.rows.slice(0, limit).map((row) => {
-      const itemId = num(row.item_id);
-      const name = (row.name as string | null) ?? null;
-      return {
-        itemId,
-        name: name ?? itemLabel(itemId),
-        nameKnown: name !== null,
-        quality: numOrNull(row.quality),
+    snapshot: { id: num(head.id), fetchedAt: new Date(head.fetched_at as string), dataAt },
+    comparison: toComparison(dataAt, head.compared_at),
+    variants: result.rows
+      .filter((row) => row.suffix_id !== null)
+      .map((row) => ({
         suffixId: num(row.suffix_id),
         auctions: num(row.auctions),
         quantity: num(row.quantity),
         minUnitBuyout: numOrNull(row.min_unit_buyout),
         medianUnitBuyout: numOrNull(row.median_unit_buyout),
-      };
-    }),
-  };
-}
-
-/** Every variant of one item in the newest Blizzard data for a market. */
-export async function getBlizzardItemPrices(
-  db: Database,
-  input: { itemId: number; marketId: number },
-): Promise<{ snapshot: BlizzardSnapshot; variants: BlizzardVariantPrice[] } | null> {
-  if (!validItemId(input.itemId)) return null;
-  const snapshot = await getLatestBlizzardSnapshot(db, input.marketId);
-  if (!snapshot) return null;
-  const result = await db.execute(sql`
-    SELECT suffix_id, auctions, quantity, min_unit_buyout, median_unit_buyout
-      FROM auctions.live_api_item_prices
-     WHERE snapshot_id = ${snapshot.id} AND item_id = ${input.itemId}
-     ORDER BY suffix_id
-     LIMIT ${BLIZZARD_LIMITS.variantsMax}`);
-  return {
-    snapshot,
-    variants: result.rows.map((row) => ({
-      suffixId: num(row.suffix_id),
-      auctions: num(row.auctions),
-      quantity: num(row.quantity),
-      minUnitBuyout: numOrNull(row.min_unit_buyout),
-      medianUnitBuyout: numOrNull(row.median_unit_buyout),
-    })),
+        change: changePercent(numOrNull(row.third_before), numOrNull(row.third_now)),
+      })),
   };
 }
 

@@ -16,6 +16,8 @@ import {
 } from "@wow/oauth";
 import { createHash, randomBytes } from "node:crypto";
 import { buildApp } from "./app.js";
+import { writeMadeUpDetails, writeMadeUpMarket, type MadeUpItem } from "@wow/auctions/testing/market";
+import { BROWSE_TOOL_LIMITS } from "./tools/auction-browse.js";
 import { AUCTION_TOOL_LIMITS } from "./tools/auctions.js";
 import { CRAFTING_TOOL_LIMITS } from "./tools/crafting.js";
 import { FAVOR_TOOL_LIMITS } from "./tools/favor.js";
@@ -158,6 +160,7 @@ describe("tools", () => {
     const { body } = await rpc(token, "tools/list");
     const tools = (body!.result as { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] }).tools;
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "auctions_browse",
       "auctions_create_upload_link",
       "auctions_get_item_history",
       "auctions_get_item_price",
@@ -269,6 +272,79 @@ describe("tools", () => {
       expect(data!.points).toEqual([
         { dataAt: dataAt.toISOString(), minUnitBuyout: 9000, medianUnitBuyout: 9000, quantity: 1, auctions: 1 },
       ]);
+    });
+  });
+
+  it("says so when a market has no Blizzard data to browse", async () => {
+    const { isError, text } = await callTool(token, "auctions_browse", { market: "us-normal-horde" });
+    expect(isError).toBe(true);
+    expect(text).toMatch(/no Blizzard data yet/);
+  });
+
+  describe("browsing a whole auction house", () => {
+    // A made-up house of a few hundred items in two snapshots, a day apart. It
+    // replaces the few rows above, so this block comes after them.
+    let items: MadeUpItem[];
+    type Item = {
+      id: number;
+      category: string | null;
+      auctions: number;
+      lowestUnitBuyout: { copper: number } | null;
+      change: { percent: number; from: { copper: number }; to: { copper: number } } | null;
+    };
+    beforeAll(async () => {
+      await pg.db.execute("DELETE FROM auctions.api_snapshots");
+      ({ items } = await writeMadeUpMarket(pg.db, { count: 600 }));
+    });
+    // The favor tests below plan with the seed's prices and their own item details.
+    afterAll(async () => {
+      await pg.db.execute("DELETE FROM auctions.api_snapshots");
+      await pg.db.execute("DELETE FROM auctions.api_item_names");
+    });
+
+    it("answers without categories, and says when none are known", async () => {
+      const { data } = await callTool(token, "auctions_browse", { limit: BROWSE_TOOL_LIMITS.itemsMax });
+      expect(data).toMatchObject({ market: "us-normal-alliance", source: "Blizzard", sort: "dropped_most", page: 1, comparison: { hoursEarlier: 24 } });
+      expect((data!.items as Item[]).length).toBe(BROWSE_TOOL_LIMITS.itemsMax);
+      expect(data!.pages).toBe(Math.ceil((data!.matches as number) / BROWSE_TOOL_LIMITS.itemsMax));
+      const tooMany = await callTool(token, "auctions_browse", { limit: 500 });
+      expect(tooMany.isError || tooMany.error).toBeTruthy();
+      expect((await callTool(token, "auctions_browse", { category: "Consumable" })).text).toMatch(/No item categories are known yet/);
+    });
+
+    it("answers: what consumables under 5 gold dropped most since yesterday", async () => {
+      await writeMadeUpDetails(pg.db, items);
+      const { data } = await callTool(token, "auctions_browse", { category: "consumables", maxPrice: 50_000, sort: "dropped_most" });
+      const found = data!.items as Item[];
+      expect(found.length).toBeGreaterThan(5);
+      expect(found.every((i) => i.category === "Consumable" && i.lowestUnitBuyout!.copper <= 50_000)).toBe(true);
+      const changes = found.flatMap((i) => (i.change ? [i.change.percent] : []));
+      expect(changes[0]).toBeLessThan(0);
+      expect([...changes].sort((a, b) => a - b)).toEqual(changes);
+      const top = found[0]!.change!;
+      expect(top.percent).toBeCloseTo((top.to.copper / top.from.copper - 1) * 100, 0);
+      expect(data!.leftOut).toMatch(/unknown/);
+    });
+
+    it("takes a subcategory by name and lists the valid names for a wrong one", async () => {
+      const herbs = await callTool(token, "auctions_browse", { category: "Trade Goods", subcategory: "herb" });
+      expect((herbs.data!.items as { subcategory: string }[]).every((i) => i.subcategory === "Herb")).toBe(true);
+      const potions = await callTool(token, "auctions_browse", { category: "Potions" });
+      expect((potions.data!.items as { subcategory: string }[]).every((i) => i.subcategory === "Potions")).toBe(true);
+      const wrong = await callTool(token, "auctions_browse", { category: "Mounts" });
+      expect(wrong.isError).toBe(true);
+      expect(wrong.text).toMatch(/Consumable \(.*Potions.*\).*none/);
+      const unknown = await callTool(token, "auctions_browse", { category: "none", sort: "name", limit: 5 });
+      expect((unknown.data!.items as Item[]).every((i) => i.category === null)).toBe(true);
+    });
+
+    it("refuses a change order when there is nothing to compare with", async () => {
+      await pg.db.execute("UPDATE auctions.api_snapshots SET compared_snapshot_id = NULL");
+      expect((await callTool(token, "auctions_browse", { sort: "rose_most" })).text).toMatch(/no Blizzard data from about a day earlier/);
+      expect((await callTool(token, "auctions_browse", { minChangePercent: 10, sort: "name" })).isError).toBe(true);
+      const { data } = await callTool(token, "auctions_browse");
+      expect(data).toMatchObject({ sort: "most_listed", comparison: null });
+      expect((data!.items as Item[]).every((i) => i.change === null)).toBe(true);
     });
   });
 

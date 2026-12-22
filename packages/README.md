@@ -9,7 +9,7 @@ Code shared by the apps, one folder per package. Packages ship TypeScript source
 | `db` | site-wide | Postgres connection, migrations (all of them, numbered), identity and OAuth tables, the embedded Postgres test harness |
 | `auth` | site-wide | Sign-in with Authentik through Better Auth, the group rule and the membership re-check |
 | `oauth` | site-wide | The authorization server MCP clients use, ported from Cigar Journal |
-| `auctions` | auctions | The `auctions` schema's tables, read queries, item details (`src/details.ts`), money formatting, seed data, the API-data purge, the Blizzard feed (`src/feed/`), and reading Auctioneer exports into permanent history and records (`src/export/`) |
+| `auctions` | auctions | The `auctions` schema's tables, read queries, item details (`src/details.ts`), the auction browser (`src/browse/`), money formatting, seed data, the API-data purge, the Blizzard feed (`src/feed/`), and reading Auctioneer exports into permanent history and records (`src/export/`). `@wow/auctions/testing/market` is a made-up auction house of real size, for tests and `pnpm dev` only |
 | `favor` | favor | The checked facts about Waylaid Crates and Merchant's Favor rewards, and the planner. No tables |
 | `crafting` | crafting | Every profession's recipes as a data file, the import that rebuilds it for a new game build, vendor prices, and the margin calculation. No tables ([ADR-007](../docs/adr/007-recipes-and-crafting-margins.md)) |
 

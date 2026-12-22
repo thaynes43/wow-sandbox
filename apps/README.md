@@ -10,8 +10,8 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | --- | --- |
 | `/signin` | Sign in with Authentik |
 | `/` | The site's tools, from `app/sections.ts` |
-| `/auctions` | Item search and the market's latest scan |
-| `/auctions/items/<id>` | An item's latest price per variant, scan age, history chart and scans |
+| `/auctions` | Every item on the auction house: search, categories, filters, sorting and change since yesterday ([ADR-006](../docs/adr/006-auction-browser.md)). The view is in the URL. `src=scan` shows the latest scan instead |
+| `/auctions/items/<id>` | An item's latest price per variant, the cheapest listings and what buying many costs, history chart and scans |
 | `/auctions/items/<id>/details` | What an item does, as JSON for the item card ([ADR-005](../docs/adr/005-item-details.md)); signed-in people only |
 | `/auctions/upload` | Send an Auctioneer scan, see and take back your own ([ADR-008](../docs/adr/008-export-uploads-and-records.md)). `/auctions/upload/send` takes the page's file, `/auctions/upload/<token>` an agent's one-time link |
 | `/favor` | Pick Merchant's Favor rewards, get what to buy, fill and hand in ([ADR-004](../docs/adr/004-merchants-favor-planner.md)). The choice is in the URL |
@@ -29,6 +29,7 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | Tool | Returns |
 | --- | --- |
 | `auctions_list_markets` | Markets (region, ruleset, faction) and each one's latest scan |
+| `auctions_browse` | The auction house filtered and sorted like the page, at most 50 items a call |
 | `auctions_search_items` | Items by name or id with the latest lowest buyout, at most 25 |
 | `auctions_get_item_price` | An item's latest prices per variant in one market, and its tooltip |
 | `auctions_get_item_history` | Per-scan history of one variant, at most 200 points and 365 days |

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { seedSampleData } from "@wow/auctions";
+import { writeMadeUpDetails, writeMadeUpMarket } from "@wow/auctions/testing/market";
 import { startTestPostgres } from "@wow/db/testing";
 import { defaultPersonas, startFakeOidc } from "@wow/fake-oidc";
 import { storeMadeUpDetails } from "./item-details.js";
@@ -10,6 +11,8 @@ import { storeMadeUpDetails } from "./item-details.js";
 // (pick a made-up person on its page), the web app on :3000 and the MCP
 // server on :8081. Everything is discarded on exit. To run a second one beside
 // it, set DEV_WEB_PORT, DEV_MCP_PORT and FAKE_OIDC_PORT (default 9400).
+// DEV_AUCTIONS=full adds a made-up Blizzard auction house of real size, which
+// the auction browser needs to show anything.
 
 if (process.env.NODE_ENV === "production") {
   console.error("pnpm dev is for development only");
@@ -26,6 +29,12 @@ const pg = await startTestPostgres();
 const seeded = await seedSampleData(pg.db);
 const details = await storeMadeUpDetails(pg.db);
 console.log(`[dev] postgres ready, sample data: ${seeded.scans} scans, made-up details for ${details} items`);
+
+if (process.env.DEV_AUCTIONS === "full") {
+  const market = await writeMadeUpMarket(pg.db);
+  await writeMadeUpDetails(pg.db, market.items);
+  console.log(`[dev] made-up auction house: ${market.items.length} items, two snapshots a day apart`);
+}
 
 const idp = await startFakeOidc({
   port: Number(process.env.FAKE_OIDC_PORT ?? 9400),

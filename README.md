@@ -26,7 +26,7 @@ pnpm build          # the web app's production build
 pnpm check:addons   # every addon can load
 ```
 
-`pnpm dev` starts a throwaway Postgres with sample data and a stand-in Authentik; on its sign-in page, pick a made-up person. To run a second copy beside it, set `DEV_WEB_PORT`, `DEV_MCP_PORT` and `FAKE_OIDC_PORT`. Nothing it creates outlives the process.
+`pnpm dev` starts a throwaway Postgres with sample data and a stand-in Authentik; on its sign-in page, pick a made-up person. To run a second copy beside it, set `DEV_WEB_PORT`, `DEV_MCP_PORT` and `FAKE_OIDC_PORT`. `DEV_AUCTIONS=full pnpm dev` adds a made-up Blizzard auction house of real size, which the auction browser needs. Nothing it creates outlives the process.
 
 ## Add an addon
 

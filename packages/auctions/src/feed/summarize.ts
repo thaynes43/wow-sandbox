@@ -11,6 +11,10 @@
 // Bid-only auctions count towards auctions and quantity but not prices.
 // Price levels are every distinct unit buyout of a variant with the units
 // listed at it, cheapest first; bid-only listings have none.
+// The two ranking prices count auctions, not units (ADR-006): the
+// third-cheapest and the middle auction of at least RANKING.minAuctions.
+
+import { RANKING } from "../browse/ranking.js";
 
 export interface PriceRow {
   itemId: number;
@@ -19,6 +23,10 @@ export interface PriceRow {
   quantity: number;
   minUnitBuyout: number | null;
   medianUnitBuyout: number | null;
+  /** Unit price of the third-cheapest auction; null with too few auctions to rank. */
+  thirdUnitBuyout: number | null;
+  /** Unit price of the middle auction; null with too few auctions to rank. */
+  middleUnitBuyout: number | null;
 }
 
 export interface LevelRow {
@@ -146,6 +154,7 @@ export class Summarizer {
           quantity: g.quantity,
           minUnitBuyout: g.prices.length ? g.prices.reduce((lo, p) => (p < lo ? p : lo)) : null,
           medianUnitBuyout: weightedMedian(g.prices, g.units),
+          ...rankingPrices(g.prices),
         });
       }
     }
@@ -154,6 +163,13 @@ export class Summarizer {
     this.groups.clear();
     return { rows, levels, ...this.stats };
   }
+}
+
+/** The third-cheapest and the middle auction's unit price, or nulls below the minimum (ADR-006). */
+export function rankingPrices(prices: readonly number[]): { thirdUnitBuyout: number | null; middleUnitBuyout: number | null } {
+  if (prices.length < RANKING.minAuctions) return { thirdUnitBuyout: null, middleUnitBuyout: null };
+  const sorted = Float64Array.from(prices).sort();
+  return { thirdUnitBuyout: sorted[RANKING.nthCheapest - 1]!, middleUnitBuyout: sorted[Math.ceil(sorted.length / 2) - 1]! };
 }
 
 /** The price of the middle unit (the lower one for an even count). */

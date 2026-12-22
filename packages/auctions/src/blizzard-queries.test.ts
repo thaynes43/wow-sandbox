@@ -6,7 +6,6 @@ import {
   getBlizzardItemHistory,
   getBlizzardItemPrices,
   getItemOverview,
-  getLatestBlizzardPrices,
 } from "./blizzard-queries.js";
 import { parseItem } from "./feed/items.js";
 import { storeItems, writeSnapshot } from "./feed/store.js";
@@ -21,6 +20,8 @@ let pg: TestPostgres;
 let alliance: number;
 let horde: number;
 const DAY = 24 * 60 * 60 * 1000;
+/** Too few auctions for the ranking prices. */
+const unranked = { thirdUnitBuyout: null, middleUnitBuyout: null };
 const dataAt = new Date(Date.now() - 20 * 60 * 1000);
 
 beforeAll(async () => {
@@ -43,18 +44,18 @@ beforeAll(async () => {
     ...base,
     fetchedAt: new Date(Date.now() - 2 * DAY),
     auctionsModifiedAt: new Date(Date.now() - 2 * DAY - 60_000),
-    rows: [{ itemId: 900701, suffixId: 7001, auctions: 3, quantity: 3, minUnitBuyout: 5000, medianUnitBuyout: 5200 }],
+    rows: [{ itemId: 900701, suffixId: 7001, auctions: 3, quantity: 3, minUnitBuyout: 5000, medianUnitBuyout: 5200, ...unranked }],
   });
   await writeSnapshot(pg.db, {
     ...base,
     fetchedAt: new Date(),
     auctionsModifiedAt: dataAt,
     rows: [
-      { itemId: 2589, suffixId: 0, auctions: 40, quantity: 800, minUnitBuyout: 11, medianUnitBuyout: 13 },
-      { itemId: 900701, suffixId: 0, auctions: 2, quantity: 2, minUnitBuyout: 4100, medianUnitBuyout: 4100 },
-      { itemId: 900701, suffixId: 7001, auctions: 5, quantity: 5, minUnitBuyout: 4500, medianUnitBuyout: 4800 },
-      { itemId: 900702, suffixId: 0, auctions: 9, quantity: 90, minUnitBuyout: 300, medianUnitBuyout: 320 },
-      { itemId: 900777, suffixId: 0, auctions: 1, quantity: 1, minUnitBuyout: null, medianUnitBuyout: null },
+      { itemId: 2589, suffixId: 0, auctions: 40, quantity: 800, minUnitBuyout: 11, medianUnitBuyout: 13, ...unranked },
+      { itemId: 900701, suffixId: 0, auctions: 2, quantity: 2, minUnitBuyout: 4100, medianUnitBuyout: 4100, ...unranked },
+      { itemId: 900701, suffixId: 7001, auctions: 5, quantity: 5, minUnitBuyout: 4500, medianUnitBuyout: 4800, ...unranked },
+      { itemId: 900702, suffixId: 0, auctions: 9, quantity: 90, minUnitBuyout: 300, medianUnitBuyout: 320, ...unranked },
+      { itemId: 900777, suffixId: 0, auctions: 1, quantity: 1, minUnitBuyout: null, medianUnitBuyout: null, ...unranked },
     ],
     levels: [
       { itemId: 2589, suffixId: 0, unitPrice: 11, quantity: 500 },
@@ -82,22 +83,6 @@ describe("markets", () => {
 });
 
 describe("latest Blizzard prices", () => {
-  it("lists the newest snapshot most-listed first, with names from uploads, then Blizzard, then the id", async () => {
-    const latest = await getLatestBlizzardPrices(pg.db, { marketId: alliance });
-    expect(latest!.snapshot.dataAt.getTime()).toBeCloseTo(dataAt.getTime(), -3);
-    expect(latest!.rows.map((r) => [r.name, r.nameKnown, r.suffixId])).toEqual([
-      ["Linen Cloth", true, 0],
-      ["Made-up Ore", true, 0],
-      ["Made-up Ridge Boots", true, 7001],
-      ["Made-up Ridge Boots", true, 0],
-      ["Item 900777", false, 0],
-    ]);
-    expect(await getLatestBlizzardPrices(pg.db, { marketId: horde })).toBeNull();
-    const capped = await getLatestBlizzardPrices(pg.db, { marketId: alliance, limit: 2 });
-    expect(capped!.rows).toHaveLength(2);
-    expect(capped!.truncated).toBe(true);
-  });
-
   it("gives an item's variants and their history, oldest first, from live rows only", async () => {
     const prices = await getBlizzardItemPrices(pg.db, { itemId: 900701, marketId: alliance });
     expect(prices!.variants.map((v) => [v.suffixId, v.minUnitBuyout])).toEqual([
