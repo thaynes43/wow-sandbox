@@ -40,7 +40,7 @@ const PRICE_NOTE =
 
 const BLIZZARD = "Blizzard";
 
-const marketArg = z
+export const marketArg = z
   .string()
   .regex(/^[a-z0-9-]{1,64}$/)
   .optional()
@@ -64,11 +64,11 @@ function marketView(market: MarketSummary) {
   };
 }
 
-async function resolveMarket(db: Database, slug: string | undefined): Promise<MarketSummary | null> {
+export async function resolveMarket(db: Database, slug: string | undefined): Promise<MarketSummary | null> {
   return findMarket(db, slug ?? DEFAULT_MARKET_SLUG);
 }
 
-const UNKNOWN_MARKET = "Unknown market. Call auctions_list_markets for the valid slugs.";
+export const UNKNOWN_MARKET = "Unknown market. Call auctions_list_markets for the valid slugs.";
 
 export function registerAuctionTools(server: McpServer, db: Database): void {
   server.registerTool(

@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Database } from "@wow/db";
 import { SITE_NAME } from "@wow/site";
+import { registerAuctionBrowseTool } from "./tools/auction-browse.js";
 import { registerAuctionTools } from "./tools/auctions.js";
 import { registerCraftingTools } from "./tools/crafting.js";
 import { registerFavorTools } from "./tools/favor.js";
@@ -19,6 +20,7 @@ export const INSTRUCTIONS = [
 export function createMcpServer(db: Database): McpServer {
   const server = new McpServer({ name: "wowforever", title: SITE_NAME, version: "0.1.0" }, { instructions: INSTRUCTIONS });
   registerAuctionTools(server, db);
+  registerAuctionBrowseTool(server, db);
   registerUploadTools(server, db);
   registerFavorTools(server, db);
   registerCraftingTools(server, db);

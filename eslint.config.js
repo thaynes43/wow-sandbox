@@ -10,7 +10,12 @@ export default [
     rules: {
       "no-restricted-imports": [
         "error",
-        { paths: [{ name: "@wow/fake-oidc", message: "tools/fake-oidc is for tests and pnpm dev only." }] },
+        {
+          paths: [
+            { name: "@wow/fake-oidc", message: "tools/fake-oidc is for tests and pnpm dev only." },
+            { name: "@wow/auctions/testing/market", message: "The made-up auction house is for tests and pnpm dev only." },
+          ],
+        },
       ],
     },
   },

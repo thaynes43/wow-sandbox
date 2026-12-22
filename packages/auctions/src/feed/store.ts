@@ -95,10 +95,10 @@ async function insertChunks<T>(
 }
 
 /**
- * Writes a snapshot, its rows and its price levels in one transaction: all of
- * it or none. The market's previous price levels are deleted in the same
- * transaction, so only the newest snapshot has levels and a reader sees
- * either the old set or the new one, never a mix or a gap.
+ * Writes a snapshot, its rows, its price levels and its item totals in one
+ * transaction: all of it or none. The market's previous levels and totals are
+ * deleted in the same transaction, so only the newest snapshot has them and a
+ * reader sees either the old set or the new one, never a mix or a gap.
  */
 export async function writeSnapshot(db: Database, snapshot: NewSnapshot): Promise<number> {
   const expiresAt = new Date(snapshot.fetchedAt.getTime() + PRICE_RETENTION_MS);
@@ -118,11 +118,12 @@ export async function writeSnapshot(db: Database, snapshot: NewSnapshot): Promis
     await insertChunks(tx, snapshot.rows, INSERT_CHUNK, (chunk) => sql`
       INSERT INTO auctions.api_item_prices
         (snapshot_id, market_id, fetched_at, expires_at, item_id, suffix_id, auctions, quantity,
-         min_unit_buyout, median_unit_buyout)
+         min_unit_buyout, median_unit_buyout, third_unit_buyout, middle_unit_buyout)
       VALUES ${sql.join(
         chunk.map(
           (r) => sql`(${id}, ${marketId}, ${fetchedAt}, ${expiresAt}, ${r.itemId}, ${r.suffixId},
-                      ${r.auctions}, ${r.quantity}, ${r.minUnitBuyout}, ${r.medianUnitBuyout})`,
+                      ${r.auctions}, ${r.quantity}, ${r.minUnitBuyout}, ${r.medianUnitBuyout},
+                      ${r.thirdUnitBuyout}, ${r.middleUnitBuyout})`,
         ),
         sql`, `,
       )}`);
@@ -134,13 +135,16 @@ export async function writeSnapshot(db: Database, snapshot: NewSnapshot): Promis
         chunk.map((l) => sql`(${id}, ${marketId}, ${fetchedAt}, ${expiresAt}, ${l.itemId}, ${l.suffixId}, ${l.unitPrice}, ${l.quantity})`),
         sql`, `,
       )}`);
+    // The item list and the snapshot to compare with (migration 0006).
+    await tx.execute(sql`SELECT auctions.build_api_item_totals(${id})`);
     return id;
   });
 }
 
 /**
  * Keeps every snapshot of the last KEEP_ALL_MS, then only the newest of each
- * UTC day. Deleting early is always allowed; it keeps the shared database
+ * UTC day, plus the one the market's newest snapshot is compared with (it is
+ * about 24 hours old, so it would often go within the hour). Deleting early is always allowed; it keeps the shared database
  * small (about 25,000 rows per snapshot). Returns how many snapshots went.
  */
 export async function thinSnapshots(db: Database, marketId: number, now: Date = new Date()): Promise<number> {
@@ -149,6 +153,9 @@ export async function thinSnapshots(db: Database, marketId: number, now: Date = 
     DELETE FROM auctions.api_snapshots s
      WHERE s.market_id = ${marketId}
        AND s.fetched_at < ${cutoff}
+       AND s.id IS DISTINCT FROM (
+         SELECT n.compared_snapshot_id FROM auctions.api_snapshots n
+          WHERE n.market_id = ${marketId} ORDER BY n.fetched_at DESC, n.id DESC LIMIT 1)
        AND s.id <> (
          SELECT x.id FROM auctions.api_snapshots x
           WHERE x.market_id = s.market_id

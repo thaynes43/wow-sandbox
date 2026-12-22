@@ -22,6 +22,7 @@ describe("migrate", () => {
       "0003_auctions.sql",
       "0004_blizzard_feed.sql",
       "0005_item_details.sql",
+      "0006_auction_browser.sql",
       "0008_export_uploads.sql",
     ]);
     const second = await migrate(pg.url);
@@ -37,6 +38,7 @@ describe("migrate", () => {
     expect(bySchema("auctions")).toEqual([
       "api_item_names",
       "api_item_prices",
+      "api_item_totals",
       "api_price_levels",
       "api_snapshots",
       "item_variants",
