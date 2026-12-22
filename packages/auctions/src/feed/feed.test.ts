@@ -1,0 +1,380 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
+import { getLatestPriceLevels } from "../price-levels.js";
+import { purgeExpiredApiData } from "../queries.js";
+import { createBlizzardClient, TOKEN_URL } from "./blizzard.js";
+import { parseHouses } from "./config.js";
+import { runFeed, type Log } from "./run.js";
+import { KEEP_ALL_MS, thinSnapshots } from "./store.js";
+
+// The feed against embedded Postgres and a fake Blizzard. Every listing, id,
+// name and price here is made up. These tests carry the story's acceptance:
+// API rows expire within 30 days and never reach permanent history, and a
+// failed, partial or implausibly small fetch leaves the last good data.
+
+const HOUSE = 4001;
+const MARKET = parseHouses(`us-normal-alliance=${HOUSE}`);
+const DAY = 24 * 60 * 60 * 1000;
+
+interface FakeState {
+  houseName: string;
+  auctions: unknown[] | undefined;
+  commodities: unknown[];
+  lastModified: string;
+  commoditiesLastModified?: string;
+  tokenStatus: number;
+  houseStatus: number;
+  truncate: boolean;
+  items: Record<number, string>;
+  requests: { path: string; ifModifiedSince: string | null; auth: string | null }[];
+}
+
+function freshState(): FakeState {
+  return {
+    houseName: "Alliance Auction House",
+    auctions: makeAuctions(1500),
+    commodities: makeCommodities(400),
+    lastModified: "Tue, 22 Dec 2026 10:15:00 GMT",
+    tokenStatus: 200,
+    houseStatus: 200,
+    truncate: false,
+    items: { 900001: "Made-up Blade", 900500: "Made-up Cloth" },
+    requests: [],
+  };
+}
+
+function makeAuctions(n: number, priceBase = 1000): unknown[] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: 10_000 + i,
+    item: { id: 900001 + (i % 50), ...(i % 7 === 0 ? { bonus_lists: [7000 + (i % 3)] } : {}) },
+    buyout: priceBase + i,
+    quantity: 1,
+    time_left: "LONG",
+  }));
+}
+
+function makeCommodities(n: number): unknown[] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: 50_000 + i,
+    item: { id: 900500 + (i % 20) },
+    quantity: 1 + (i % 20),
+    unit_price: 25 + (i % 9),
+    time_left: "LONG",
+  }));
+}
+
+function fakeFetch(state: FakeState): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const headers = new Headers(init?.headers);
+    if (url.href === TOKEN_URL) {
+      state.requests.push({ path: "token", ifModifiedSince: null, auth: headers.get("authorization") });
+      return state.tokenStatus === 200
+        ? Response.json({ access_token: "fake-token", token_type: "bearer", expires_in: 86399 })
+        : new Response("{}", { status: state.tokenStatus });
+    }
+    const ims = headers.get("if-modified-since");
+    state.requests.push({ path: url.pathname, ifModifiedSince: ims, auth: headers.get("authorization") });
+    const item = /^\/data\/wow\/item\/(\d+)$/.exec(url.pathname);
+    if (item) {
+      const name = state.items[Number(item[1])];
+      return name ? Response.json({ id: Number(item[1]), name, quality: { type: "COMMON" } }) : new Response("", { status: 404 });
+    }
+    const isCommodities = url.pathname.endsWith("/commodities");
+    const lm = isCommodities ? (state.commoditiesLastModified ?? state.lastModified) : state.lastModified;
+    if (ims && new Date(ims).getTime() >= new Date(lm).getTime()) {
+      return new Response(null, { status: 304, headers: { "last-modified": lm } });
+    }
+    if (url.pathname !== `/data/wow/ruleset/2/auctions/${HOUSE}` && url.pathname !== `/data/wow/ruleset/2/auctions/${HOUSE}/commodities`) {
+      return new Response("", { status: 404 });
+    }
+    if (!isCommodities && state.houseStatus !== 200) return new Response("", { status: state.houseStatus });
+    const body = isCommodities
+      ? { auctions: state.commodities }
+      : { id: HOUSE, name: state.houseName, ...(state.auctions ? { auctions: state.auctions } : {}) };
+    let text = JSON.stringify(body);
+    if (state.truncate && !isCommodities) text = text.slice(0, Math.floor(text.length / 2));
+    return new Response(text, { status: 200, headers: { "content-type": "application/json", "last-modified": lm } });
+  }) as typeof fetch;
+}
+
+let pg: TestPostgres;
+let state: FakeState;
+let events: { event: string; fields: Record<string, unknown> }[];
+const log: Log = (event, fields = {}) => events.push({ event, fields });
+
+async function run(overrides: Partial<{ minListings: number; minRatio: number; nameBudget: number }> = {}) {
+  const client = createBlizzardClient({ clientId: "id", clientSecret: "secret", fetch: fakeFetch(state) });
+  return runFeed({
+    db: pg.db,
+    client,
+    log,
+    config: { markets: MARKET, minListings: 1000, minRatio: 0.5, nameBudget: 0, namePauseMs: 0, ...overrides },
+  });
+}
+
+async function count(table: string): Promise<number> {
+  const result = await pg.db.execute(sql.raw(`SELECT count(*)::int AS n FROM auctions.${table}`));
+  return Number(result.rows[0]!.n);
+}
+
+async function snapshots(): Promise<{ id: number; fetched: Date; expires: Date; auctions: number }[]> {
+  const result = await pg.db.execute(sql`
+    SELECT id, fetched_at, expires_at, auction_count FROM auctions.api_snapshots ORDER BY id`);
+  return result.rows.map((r) => ({
+    id: Number(r.id),
+    fetched: new Date(r.fetched_at as string),
+    expires: new Date(r.expires_at as string),
+    auctions: Number(r.auction_count),
+  }));
+}
+
+beforeAll(async () => {
+  pg = await startTestPostgres();
+});
+
+afterAll(async () => {
+  await pg?.stop();
+});
+
+beforeEach(async () => {
+  await pg.db.execute(sql`TRUNCATE auctions.api_snapshots, auctions.api_item_prices, auctions.api_price_levels, auctions.api_item_names CASCADE`);
+  state = freshState();
+  events = [];
+});
+
+describe("a good run", () => {
+  it("stores one snapshot that expires within 30 days, and nothing in permanent history", async () => {
+    const result = await run();
+    expect(result.ok).toBe(true);
+    const [snap] = await snapshots();
+    expect(snap!.auctions).toBe(1500);
+    const life = snap!.expires.getTime() - snap!.fetched.getTime();
+    expect(life).toBeLessThanOrEqual(30 * DAY);
+    expect(life).toBeGreaterThan(28 * DAY);
+    const prices = await pg.db.execute(sql`
+      SELECT count(*)::int AS n, bool_and(expires_at = ${snap!.expires}) AS same_expiry,
+             bool_and(expires_at <= fetched_at + interval '30 days') AS within
+        FROM auctions.api_item_prices`);
+    expect(prices.rows[0]).toMatchObject({ same_expiry: true, within: true });
+    expect(Number(prices.rows[0]!.n)).toBeGreaterThan(50);
+
+    for (const table of ["scans", "scan_item_summaries", "items", "item_variants", "scan_price_levels"]) {
+      expect(await count(table), table).toBe(0);
+    }
+    // Blizzard's Last-Modified is the data's time.
+    const meta = await pg.db.execute(sql`SELECT house_id, auctions_modified_at, commodity_count FROM auctions.api_snapshots`);
+    expect(meta.rows[0]).toMatchObject({ house_id: HOUSE, commodity_count: 400 });
+    expect(new Date(meta.rows[0]!.auctions_modified_at as string).toUTCString()).toBe(state.lastModified);
+    // The key went only to the token endpoint, the token only to the API.
+    expect(state.requests[0]).toMatchObject({ path: "token" });
+    expect(state.requests[0]!.auth).toMatch(/^Basic /);
+    expect(state.requests.slice(1).every((r) => r.auth === "Bearer fake-token")).toBe(true);
+    // Nothing secret in the log.
+    expect(JSON.stringify(events)).not.toMatch(/fake-token|secret|Basic /);
+  });
+
+  it("skips the write when Blizzard says nothing changed", async () => {
+    await run();
+    const result = await run();
+    expect(result.outcomes[0]!.status).toBe("unchanged");
+    expect((await snapshots()).length).toBe(1);
+    const conditional = state.requests.filter((r) => r.ifModifiedSince);
+    expect(conditional.map((r) => r.path)).toEqual([
+      `/data/wow/ruleset/2/auctions/${HOUSE}`,
+      `/data/wow/ruleset/2/auctions/${HOUSE}/commodities`,
+    ]);
+  });
+
+  it("fetches both lists again when only one changed", async () => {
+    await run();
+    state.commoditiesLastModified = "Tue, 22 Dec 2026 11:15:00 GMT";
+    const result = await run();
+    expect(result.outcomes[0]!.status).toBe("written");
+    expect((await snapshots()).length).toBe(2);
+  });
+
+  it("leaves out auctions with more than one bonus id, counts them and logs them", async () => {
+    state.auctions = [...makeAuctions(1500), { id: 1, item: { id: 900001, bonus_lists: [7001, 7002] }, buyout: 5, quantity: 1 }];
+    await run();
+    const meta = await pg.db.execute(sql`SELECT skipped_count FROM auctions.api_snapshots`);
+    expect(meta.rows[0]!.skipped_count).toBe(1);
+    expect(events.find((e) => e.event === "feed.multi_bonus")?.fields.skipped).toBe(1);
+  });
+});
+
+describe("a bad run leaves the last good data in place and fails", () => {
+  async function goodThenBad(spoil: () => void, overrides = {}) {
+    expect((await run()).ok).toBe(true);
+    const before = await snapshots();
+    const levelsBefore = await count("api_price_levels");
+    state.lastModified = "Tue, 22 Dec 2026 11:15:00 GMT";
+    spoil();
+    const result = await run(overrides);
+    expect(result.ok).toBe(false);
+    expect(result.outcomes[0]!.status).toBe("failed");
+    expect(await snapshots()).toEqual(before);
+    expect(await count("api_price_levels")).toBe(levelsBefore);
+    expect(events.some((e) => e.event === "feed.failed" && e.fields.keptPrevious === true)).toBe(true);
+    return result.outcomes[0]!.error!;
+  }
+
+  it("on a server error", async () => {
+    expect(await goodThenBad(() => (state.houseStatus = 503))).toMatch(/503/);
+  });
+
+  it("on a cut-off response", async () => {
+    expect(await goodThenBad(() => (state.truncate = true))).toMatch(/not complete JSON/);
+  });
+
+  it("on an implausibly small response", async () => {
+    expect(await goodThenBad(() => (state.auctions = makeAuctions(700)))).toMatch(/only 700 auctions against 1500/);
+  });
+
+  it("on a response with many malformed listings", async () => {
+    expect(await goodThenBad(() => (state.auctions = [...makeAuctions(1500), ...Array.from({ length: 40 }, () => ({ item: {} }))]))).toMatch(
+      /malformed/,
+    );
+  });
+
+  it("on a house of the wrong faction or with no auctions list", async () => {
+    expect(await goodThenBad(() => (state.houseName = "Horde Auction House"))).toMatch(/but the market is alliance/);
+    events = [];
+    state.houseName = "Alliance Auction House";
+    state.auctions = undefined;
+    state.lastModified = "Tue, 22 Dec 2026 12:15:00 GMT";
+    const result = await run();
+    expect(result.outcomes[0]!.error).toMatch(/no auctions list/);
+  });
+
+  it("when Blizzard refuses the key", async () => {
+    expect(await goodThenBad(() => (state.tokenStatus = 401))).toMatch(/refused the key/);
+  });
+
+  it("refuses a first response below the minimum size", async () => {
+    state.auctions = makeAuctions(10);
+    state.commodities = makeCommodities(10);
+    const result = await run();
+    expect(result.ok).toBe(false);
+    expect(await snapshots()).toEqual([]);
+  });
+});
+
+describe("price levels", () => {
+  it("keeps levels for the newest snapshot only, replaced in the same write, without bid-only listings", async () => {
+    state.auctions = [
+      ...makeAuctions(1500),
+      { id: 1, item: { id: 900001 }, buyout: 777, quantity: 1 },
+      { id: 2, item: { id: 900001 }, buyout: 777, quantity: 1 },
+      { id: 3, item: { id: 900001 }, bid: 5, quantity: 1 },
+    ];
+    await run();
+    const first = (await snapshots())[0]!.id;
+    const marketId = Number((await pg.db.execute(sql`SELECT id FROM auctions.markets`)).rows[0]!.id);
+
+    const [blade] = await getLatestPriceLevels(pg.db, { marketId, itemIds: [900001] });
+    expect(blade!.source).toBe("blizzard");
+    expect(blade!.asOf.toUTCString()).toBe(state.lastModified);
+    expect(blade!.levels[0]).toEqual({ unitPrice: 777, quantity: 2 });
+    const prices = blade!.levels.map((l) => l.unitPrice);
+    expect([...prices].sort((a, b) => a - b)).toEqual(prices);
+
+    const [cloth] = await getLatestPriceLevels(pg.db, { marketId, itemIds: [900500] });
+    const summary = await pg.db.execute(sql`
+      SELECT quantity, min_unit_buyout FROM auctions.live_api_item_prices WHERE item_id = 900500 AND suffix_id = 0`);
+    expect(cloth!.levels.reduce((sum, l) => sum + l.quantity, 0)).toBe(Number(summary.rows[0]!.quantity));
+    expect(cloth!.levels[0]!.unitPrice).toBe(Number(summary.rows[0]!.min_unit_buyout));
+
+    state.lastModified = "Tue, 22 Dec 2026 11:15:00 GMT";
+    await run();
+    const holders = await pg.db.execute(sql`SELECT DISTINCT snapshot_id FROM auctions.api_price_levels`);
+    expect(holders.rows.map((r) => Number(r.snapshot_id))).not.toContain(first);
+    expect(holders.rows).toHaveLength(1);
+  });
+
+  it("caps item ids, skips bad ones, and leaves out items with nothing listed", async () => {
+    await run();
+    const marketId = Number((await pg.db.execute(sql`SELECT id FROM auctions.markets`)).rows[0]!.id);
+    const many = Array.from({ length: 2000 }, (_, i) => 900000 + i);
+    const result = await getLatestPriceLevels(pg.db, { marketId, itemIds: [-1, 0, 1.5, ...many] });
+    // 900001..900050 and 900500..900519 are listed; the cap keeps ids up to 900499.
+    expect(new Set(result.map((r) => r.itemId)).size).toBe(50);
+    expect(await getLatestPriceLevels(pg.db, { marketId, itemIds: [123] })).toEqual([]);
+    expect(await getLatestPriceLevels(pg.db, { marketId, itemIds: [] })).toEqual([]);
+  });
+
+  it("are hidden once expired, and purged", async () => {
+    const marketId = Number(
+      (await pg.db.execute(sql`INSERT INTO auctions.markets (region, ruleset, faction) VALUES ('us', 'pvp', 'horde')
+                               ON CONFLICT (region, ruleset, faction) DO UPDATE SET region = 'us' RETURNING id`)).rows[0]!.id,
+    );
+    const snap = await pg.db.execute(sql`
+      INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
+      VALUES (${marketId}, now() - interval '31 days', now() - interval '1 day') RETURNING id, fetched_at, expires_at`);
+    const s = snap.rows[0]!;
+    await pg.db.execute(sql`
+      INSERT INTO auctions.api_price_levels (snapshot_id, market_id, fetched_at, expires_at, item_id, suffix_id, unit_price, quantity)
+      VALUES (${s.id}, ${marketId}, ${s.fetched_at}::timestamptz, ${s.expires_at}::timestamptz, 900001, 0, 100, 3)`);
+    expect(await getLatestPriceLevels(pg.db, { marketId, itemIds: [900001] })).toEqual([]);
+    expect((await purgeExpiredApiData(pg.db)).priceLevels).toBe(1);
+    expect(await count("api_price_levels")).toBe(0);
+  });
+});
+
+describe("item names", () => {
+  it("stores Blizzard's names under the 30-day rule, records unknown ids, and never touches auctions.items", async () => {
+    await run({ nameBudget: 1000 });
+    const names = await pg.db.execute(sql`
+      SELECT item_id, found, name, expires_at <= fetched_at + interval '30 days' AS within FROM auctions.api_item_names ORDER BY item_id`);
+    expect(names.rows.length).toBe(70);
+    expect(names.rows.every((r) => r.within === true)).toBe(true);
+    expect(names.rows.find((r) => r.item_id === 900001)).toMatchObject({ found: true, name: "Made-up Blade" });
+    expect(names.rows.find((r) => r.item_id === 900002)).toMatchObject({ found: false, name: null });
+    expect(await count("items")).toBe(0);
+
+    // A second run asks for nothing new.
+    events = [];
+    state.requests = [];
+    await run({ nameBudget: 1000 });
+    expect(state.requests.filter((r) => r.path.startsWith("/data/wow/item/"))).toEqual([]);
+  });
+
+  it("spends at most the budget per run", async () => {
+    await run({ nameBudget: 5 });
+    expect(await count("api_item_names")).toBe(5);
+    expect(events.find((e) => e.event === "feed.names")?.fields.asked).toBe(5);
+  });
+});
+
+describe("thinning", () => {
+  it("keeps every snapshot of the last day and the newest of each older UTC day", async () => {
+    const marketId = Number(
+      (await pg.db.execute(sql`INSERT INTO auctions.markets (region, ruleset, faction) VALUES ('us', 'normal', 'alliance')
+                               ON CONFLICT (region, ruleset, faction) DO UPDATE SET region = 'us' RETURNING id`)).rows[0]!.id,
+    );
+    // Whole UTC days in the past, so the expiry guard accepts them: "today" is
+    // yesterday, and the run happens at its noon.
+    const today = Math.floor(Date.now() / DAY) * DAY - DAY;
+    const at = (day: number, hour: number) => new Date(today + day * DAY + hour * 3_600_000);
+    const times = [
+      at(-3, 3),
+      at(-3, 15), // kept: newest of its day
+      at(-2, 1),
+      at(-2, 23), // kept: newest of its day
+      at(-1, 6), // older than a day and not the newest of its day
+      at(-1, 13), // kept: within the last day, and the newest of its day
+      at(0, 11), // kept
+    ];
+    for (const fetched of times) {
+      await pg.db.execute(sql`
+        INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
+        VALUES (${marketId}, ${fetched}, ${new Date(fetched.getTime() + 29 * DAY)})`);
+    }
+    expect(await thinSnapshots(pg.db, marketId, at(0, 12))).toBe(3);
+    expect(KEEP_ALL_MS).toBe(DAY);
+    expect((await snapshots()).map((x) => x.fetched.getTime())).toEqual(
+      [at(-3, 15), at(-2, 23), at(-1, 13), at(0, 11)].map((d) => d.getTime()),
+    );
+  });
+});

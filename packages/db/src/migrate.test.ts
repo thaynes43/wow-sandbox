@@ -16,7 +16,7 @@ afterAll(async () => {
 describe("migrate", () => {
   it("applies every migration once and is idempotent", async () => {
     const first = await migrate(pg.url);
-    expect(first.applied).toEqual(["0001_identity.sql", "0002_oauth.sql", "0003_auctions.sql"]);
+    expect(first.applied).toEqual(["0001_identity.sql", "0002_oauth.sql", "0003_auctions.sql", "0004_blizzard_feed.sql"]);
     const second = await migrate(pg.url);
     expect(second.applied).toEqual([]);
   });
@@ -28,12 +28,15 @@ describe("migrate", () => {
        ORDER BY 1, 2`);
     const bySchema = (schema: string) => rows.rows.filter((r) => r.table_schema === schema).map((r) => r.table_name);
     expect(bySchema("auctions")).toEqual([
+      "api_item_names",
       "api_item_prices",
+      "api_price_levels",
       "api_snapshots",
       "item_variants",
       "items",
       "markets",
       "scan_item_summaries",
+      "scan_price_levels",
       "scans",
     ]);
     expect(bySchema("public").some((name) => String(name).includes("scan"))).toBe(false);

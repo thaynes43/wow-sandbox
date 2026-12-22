@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "seed": "tsx src/scripts/seed.ts",
-    "purge": "tsx src/scripts/purge.ts"
+    "purge": "tsx src/scripts/purge.ts",
+    "feed": "tsx src/scripts/feed.ts"
   },
   "dependencies": {
     "@wow/db": "workspace:*",

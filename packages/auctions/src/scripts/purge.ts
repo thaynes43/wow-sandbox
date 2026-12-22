@@ -11,7 +11,9 @@ if (!url) {
 const { db, pool } = createDatabase(url);
 try {
   const result = await purgeExpiredApiData(db);
-  console.log(`[purge] removed ${result.snapshots} API snapshots and ${result.itemPrices} API item prices`);
+  console.log(
+    `[purge] removed ${result.snapshots} API snapshots, ${result.itemPrices} API item prices, ${result.priceLevels} API price levels and ${result.itemNames} API item names`,
+  );
 } catch (error) {
   console.error("[purge] failed:", error instanceof Error ? error.message : error);
   process.exitCode = 1;

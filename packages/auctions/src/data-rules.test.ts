@@ -156,17 +156,73 @@ describe("API data expiry", () => {
     const visible = await pg.db.execute(sql`SELECT snapshot_id FROM auctions.live_api_item_prices`);
     expect(visible.rows.map((r) => Number(r.snapshot_id))).toEqual([live]);
 
-    expect(await purgeExpiredApiData(pg.db)).toEqual({ snapshots: 1, itemPrices: 2 });
+    expect(await purgeExpiredApiData(pg.db)).toEqual({ snapshots: 1, itemPrices: 2, itemNames: 0, priceLevels: 0 });
     const left = await pg.db.execute(sql`SELECT snapshot_id FROM auctions.api_item_prices`);
     expect(left.rows.map((r) => Number(r.snapshot_id))).toEqual([live]);
     const snaps = await pg.db.execute(sql`SELECT id FROM auctions.api_snapshots`);
     expect(snaps.rows.map((r) => Number(r.id))).toEqual([live]);
 
-    expect(await purgeExpiredApiData(pg.db)).toEqual({ snapshots: 0, itemPrices: 0 });
+    expect(await purgeExpiredApiData(pg.db)).toEqual({ snapshots: 0, itemPrices: 0, itemNames: 0, priceLevels: 0 });
+  });
+});
+
+describe("API item names and price levels follow the same expiry rules", () => {
+  it("rejects a name or a level kept more than 30 days, and re-dating either", async () => {
+    await rejects(
+      sql`INSERT INTO auctions.api_item_names (item_id, found, name, fetched_at, expires_at)
+          VALUES (900001, true, 'Made-up Cloth', now(), now() + interval '31 days')`,
+      /expire within 30 days|expiry_window/,
+    );
+    await pg.db.execute(sql`
+      INSERT INTO auctions.api_item_names (item_id, found, name, fetched_at, expires_at)
+      VALUES (900001, true, 'Made-up Cloth', now() - interval '20 days', now() + interval '9 days')`);
+    await rejects(
+      sql`UPDATE auctions.api_item_names SET fetched_at = now(), expires_at = now() + interval '29 days' WHERE item_id = 900001`,
+      /re-dated/,
+    );
+    await rejects(
+      sql`INSERT INTO auctions.api_item_names (item_id, found, name, fetched_at, expires_at)
+          VALUES (900002, false, 'A name for a missing item', now(), now() + interval '1 day')`,
+      /check/,
+    );
+
+    const id = await snapshot("0 seconds", "10 days");
+    await rejects(
+      sql`INSERT INTO auctions.api_price_levels (snapshot_id, market_id, fetched_at, expires_at, item_id, unit_price, quantity)
+          SELECT id, market_id, fetched_at, expires_at + interval '1 day', 2589, 100, 1 FROM auctions.api_snapshots WHERE id = ${id}`,
+      /foreign key/,
+    );
+    await pg.db.execute(sql`
+      INSERT INTO auctions.api_price_levels (snapshot_id, market_id, fetched_at, expires_at, item_id, unit_price, quantity)
+      SELECT id, market_id, fetched_at, expires_at, 2589, 100, 1 FROM auctions.api_snapshots WHERE id = ${id}`);
+    await rejects(
+      sql`UPDATE auctions.api_price_levels SET expires_at = expires_at + interval '1 hour' WHERE snapshot_id = ${id}`,
+      /only move earlier|foreign key/,
+    );
+    await pg.db.execute(sql`DELETE FROM auctions.api_item_names`);
+  });
+
+  it("hides expired names and purges them", async () => {
+    await pg.db.execute(sql`
+      INSERT INTO auctions.api_item_names (item_id, found, name, fetched_at, expires_at)
+      VALUES (900003, true, 'Old Made-up Ore', now() - interval '31 days', now() - interval '1 day'),
+             (900004, true, 'New Made-up Ore', now(), now() + interval '29 days')`);
+    const live = await pg.db.execute(sql`SELECT item_id FROM auctions.live_api_item_names`);
+    expect(live.rows.map((r) => r.item_id)).toEqual([900004]);
+    expect((await purgeExpiredApiData(pg.db)).itemNames).toBe(1);
+    await pg.db.execute(sql`DELETE FROM auctions.api_item_names`);
   });
 });
 
 describe("permanent history takes no API data", () => {
+  it("cannot attach scan price levels to an API snapshot", async () => {
+    const id = await snapshot("0 seconds", "1 day");
+    await rejects(
+      sql`INSERT INTO auctions.scan_price_levels (scan_id, item_id, suffix_id, unit_price, quantity) VALUES (${id}, 2589, 0, 100, 1)`,
+      /foreign key/,
+    );
+  });
+
   it("has no API source for scans", async () => {
     await rejects(
       sql`INSERT INTO auctions.scans (market_id, scanned_at, source) VALUES (${marketId}, now(), 'api')`,

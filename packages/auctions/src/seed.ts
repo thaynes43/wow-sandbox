@@ -1,13 +1,15 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
-import { itemVariants, items, markets, scanItemSummaries, scans } from "./schema.js";
+import { itemVariants, items, markets, scanItemSummaries, scanPriceLevels, scans } from "./schema.js";
 
 // Made-up sample data so the site has something to show before the first
 // upload. Every price, count and scan time here is invented. Item names and ids
 // are the game's for common trade goods; the two items with random suffixes use
 // invented names and ids (99000x) that cannot collide with real ones. Seeded
 // scans carry source 'seed', the pages label them as sample data, and running
-// the seed again replaces only seeded scans, never uploads.
+// the seed again replaces only seeded scans, never uploads. The newest scan of
+// each market also gets made-up price levels that agree with its summary
+// (same lowest price, same total quantity).
 
 export const SEED_MARKETS = [
   // The owner's market first: it is the default market.
@@ -114,6 +116,25 @@ function scanTimes(now: number, latestHoursAgo: number, random: () => number): D
   return times.reverse();
 }
 
+/** Made-up levels for one summary row: the lowest price first, quantities adding up to the row's. */
+export function sampleLevels(
+  row: { auctions: number; quantity: number; minUnitBuyout: number | null },
+  random: () => number,
+): { unitPrice: number; quantity: number }[] {
+  if (row.minUnitBuyout === null) return [];
+  const count = Math.min(row.auctions, 6);
+  const levels: { unitPrice: number; quantity: number }[] = [];
+  let price = row.minUnitBuyout;
+  let left = row.quantity;
+  for (let i = 0; i < count; i++) {
+    const share = i === count - 1 ? left : Math.max(1, Math.min(left - (count - 1 - i), Math.round((left / (count - i)) * (0.6 + random() * 0.8))));
+    levels.push({ unitPrice: price, quantity: share });
+    left -= share;
+    price = Math.max(price + 1, Math.round(price * (1.02 + random() * 0.08)));
+  }
+  return levels;
+}
+
 export async function seedSampleData(db: Database, now = Date.now()): Promise<{ scans: number; summaries: number }> {
   return db.transaction(async (tx) => {
     for (const market of SEED_MARKETS) {
@@ -147,6 +168,7 @@ export async function seedSampleData(db: Database, now = Date.now()): Promise<{ 
       // A slow random walk per variant, so history lines look like markets.
       const level = new Map<string, number>();
 
+      let newest: { scanId: number; rows: (typeof scanItemSummaries.$inferInsert)[] } | null = null;
       for (const scannedAt of times) {
         const [scan] = await tx
           .insert(scans)
@@ -191,6 +213,19 @@ export async function seedSampleData(db: Database, now = Date.now()): Promise<{ 
           await tx.insert(scanItemSummaries).values(rows);
           summaryCount += rows.length;
         }
+        newest = { scanId: scan!.id, rows };
+      }
+
+      // Price levels for the newest scan only, from their own random stream so
+      // the scans above stay as they were.
+      if (newest) {
+        const levelRandom = prng(5000 + marketIndex);
+        const levels = newest.rows.flatMap((row) =>
+          sampleLevels({ auctions: row.auctions, quantity: row.quantity, minUnitBuyout: row.minUnitBuyout ?? null }, levelRandom).map(
+            (level) => ({ scanId: newest!.scanId, itemId: row.itemId, suffixId: row.suffixId, ...level }),
+          ),
+        );
+        if (levels.length > 0) await tx.insert(scanPriceLevels).values(levels);
       }
     }
     return { scans: scanCount, summaries: summaryCount };

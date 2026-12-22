@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, integer, pgSchema, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, integer, pgSchema, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 // Auction tables, all in the `auctions` Postgres schema (migration 0003 is
 // authoritative). Upload-derived history and Blizzard API data are separate
@@ -59,6 +59,12 @@ export const apiSnapshots = auctionsSchema.table("api_snapshots", {
   marketId: smallint("market_id").notNull(),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  houseId: integer("house_id"),
+  auctionsModifiedAt: timestamp("auctions_modified_at", { withTimezone: true }),
+  commoditiesModifiedAt: timestamp("commodities_modified_at", { withTimezone: true }),
+  auctionCount: integer("auction_count").notNull().default(0),
+  commodityCount: integer("commodity_count").notNull().default(0),
+  skippedCount: integer("skipped_count").notNull().default(0),
 });
 
 export const apiItemPrices = auctionsSchema.table("api_item_prices", {
@@ -72,4 +78,32 @@ export const apiItemPrices = auctionsSchema.table("api_item_prices", {
   quantity: integer("quantity").notNull(),
   minUnitBuyout: bigint("min_unit_buyout", { mode: "number" }),
   medianUnitBuyout: bigint("median_unit_buyout", { mode: "number" }),
+});
+
+export const apiItemNames = auctionsSchema.table("api_item_names", {
+  itemId: integer("item_id").primaryKey(),
+  found: boolean("found").notNull(),
+  name: text("name"),
+  quality: smallint("quality"),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+export const apiPriceLevels = auctionsSchema.table("api_price_levels", {
+  snapshotId: bigint("snapshot_id", { mode: "number" }).notNull(),
+  marketId: smallint("market_id").notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  itemId: integer("item_id").notNull(),
+  suffixId: integer("suffix_id").notNull().default(0),
+  unitPrice: bigint("unit_price", { mode: "number" }).notNull(),
+  quantity: integer("quantity").notNull(),
+});
+
+export const scanPriceLevels = auctionsSchema.table("scan_price_levels", {
+  scanId: bigint("scan_id", { mode: "number" }).notNull(),
+  itemId: integer("item_id").notNull(),
+  suffixId: integer("suffix_id").notNull(),
+  unitPrice: bigint("unit_price", { mode: "number" }).notNull(),
+  quantity: integer("quantity").notNull(),
 });
