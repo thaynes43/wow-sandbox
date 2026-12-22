@@ -209,6 +209,15 @@ describe("a partial scan", () => {
     expect(left.rows).toEqual([{ complete: true }]);
   });
 
+  it("does not keep an older complete scan from supplying the price levels", async () => {
+    const [older, newer] = [NOW - 5 * HOUR, NOW - 4 * HOUR];
+    await upload([stale(newer, [...filler(newer), ...priced(newer, 900_001, 9000)])]);
+    await upload([houseAt(older, [...filler(older), ...priced(older, 900_001, 500, 510)])]);
+    const market = await marketId();
+    expect((await getLatestPriceLevels(pg.db, { marketId: market, itemIds: [900_001] }))[0]!.levels[0]!.unitPrice).toBe(500);
+    expect((await getItemPrices(pg.db, { itemId: 900_001, marketId: market }))[0]!.minUnitBuyout).toBe(9000);
+  });
+
   it("gives way to a complete picture of the same scan", async () => {
     const at = NOW - 5 * HOUR;
     await upload([stale(at, filler(at))]);

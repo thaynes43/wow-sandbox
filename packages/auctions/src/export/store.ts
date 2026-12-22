@@ -44,8 +44,10 @@ export async function storeScan(
       await tx.execute(sql`DELETE FROM auctions.scans WHERE id = ${Number(same.rows[0].id)}`);
     }
     const newerRow = await tx.execute(sql`
-      SELECT EXISTS (SELECT 1 FROM auctions.scans WHERE market_id = ${marketId} AND scanned_at > ${scannedAt}) AS newer`);
-    const newest = !newerRow.rows[0]!.newer;
+      SELECT count(*)::int AS any, count(*) FILTER (WHERE complete)::int AS complete
+        FROM auctions.scans WHERE market_id = ${marketId} AND scanned_at > ${scannedAt}`);
+    const newest = Number(newerRow.rows[0]!.any) === 0;
+    const newestComplete = scan.complete && Number(newerRow.rows[0]!.complete) === 0;
     if (!scan.complete && !newest) {
       throw new ExportRefused("old_partial", "This scan is partial and older than the newest one, so it was not stored.");
     }
@@ -60,7 +62,7 @@ export async function storeScan(
       DELETE FROM auctions.scans WHERE market_id = ${marketId} AND NOT complete AND scanned_at < ${scannedAt}`);
 
     await insertRows(tx, { scanId, marketId, scannedAt }, summary.rows);
-    if (newest && scan.complete) await replaceLevels(tx, { scanId, marketId }, summary.levels);
+    if (newestComplete) await replaceLevels(tx, { scanId, marketId }, summary.levels);
     const namesAdded = await applyNames(tx, userId, summary);
     await nameSuffixes(tx, summary.rows);
     return { status: "stored", scanId, namesAdded, newest };
