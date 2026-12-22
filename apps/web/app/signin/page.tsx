@@ -7,7 +7,7 @@ import { safeNext } from "@/lib/safe-next";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Sign in" };
 
-const REFUSED = "Your Authentik account is not in the group for this site. Ask the owner to add you.";
+const REFUSED = "This account can't use the site.";
 
 const MESSAGES: Record<string, string> = {
   not_in_group: REFUSED,
@@ -43,7 +43,7 @@ export default async function SignInPage({
     <div className="mx-auto mt-6 max-w-sm sm:mt-16">
       <div className="rounded-lg border border-line bg-surface p-6">
         <h1 className="text-xl font-semibold tracking-tight">{SITE_NAME}</h1>
-        <p className="mt-1 text-sm text-fg-2">Invited players only.</p>
+        <p className="mt-1 text-sm text-fg-2">Use your haynesnetwork login. Plex works too.</p>
         {one("signed_out") && !message ? (
           <p className="mt-4 text-sm text-fg-2" role="status">
             Signed out.

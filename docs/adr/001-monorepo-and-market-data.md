@@ -11,7 +11,7 @@ Date: 2026-12-22. Status: accepted for the repo layout; the data rules are to be
    - API data gives current prices. It is deleted within 30 days and never enters the permanent history. The app names Blizzard as its source.
 4. **Exports upload over HTTP, not inside an MCP call.** An export has about 300,000 rows. The MCP server gives the agent a one-time link, and the agent sends the file there.
 5. **Prices are asking prices.** An export shows what is listed, not what sold. The app says so wherever it estimates profit.
-6. **Sign-in is Authentik, by invitation,** for both the web app and the MCP server.
+6. **Sign-in is Authentik** for both the web app and the MCP server. Who may sign in is in [ADR-002](002-site-stack-and-access.md) (since 2026-12-22: anyone with an Authentik login).
 
 ## Why
 
