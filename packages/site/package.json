@@ -1,0 +1,16 @@
+{
+  "name": "@wow/site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@wow/config": "workspace:*"
+  }
+}

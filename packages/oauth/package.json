@@ -1,0 +1,22 @@
+{
+  "name": "@wow/oauth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@wow/db": "workspace:*",
+    "@wow/site": "workspace:*",
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@wow/config": "workspace:*",
+    "embedded-postgres": "16.16.0-beta.19"
+  }
+}

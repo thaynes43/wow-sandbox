@@ -1,0 +1,25 @@
+{
+  "name": "@wow/config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./eslint": "./eslint.config.js",
+    "./tsconfig.base.json": "./tsconfig.base.json",
+    "./vitest": {
+      "types": "./vitest.config.d.ts",
+      "default": "./vitest.config.js"
+    }
+  },
+  "dependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint-config-prettier": "10.1.8",
+    "globals": "17.14.0",
+    "typescript-eslint": "8.74.0"
+  },
+  "peerDependencies": {
+    "eslint": "^9.39.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.1.0"
+  }
+}

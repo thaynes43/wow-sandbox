@@ -1,0 +1,35 @@
+{
+  "name": "@wow/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@wow/auctions": "workspace:*",
+    "@wow/auth": "workspace:*",
+    "@wow/db": "workspace:*",
+    "@wow/oauth": "workspace:*",
+    "@wow/site": "workspace:*",
+    "better-auth": "1.7.29",
+    "drizzle-orm": "0.45.4",
+    "next": "16.5.1",
+    "react": "19.2.9",
+    "react-dom": "19.2.9"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@wow/config": "workspace:*",
+    "@wow/fake-oidc": "workspace:*",
+    "embedded-postgres": "16.16.0-beta.19",
+    "postcss": "8.5.34",
+    "tailwindcss": "4.3.5"
+  }
+}
