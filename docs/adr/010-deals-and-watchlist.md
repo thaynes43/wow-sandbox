@@ -72,7 +72,10 @@ How many there are, what all of them cost, what they would leave if sold at thei
 
 ### 8. Agents
 
-`auctions_find_deals` and `auctions_get_watchlist` read. `auctions_watch_item`, `auctions_unwatch_item` and `auctions_mark_watchlist_seen` need the new scope `watchlist`, on the pattern of `upload`.
+- `auctions_find_deals` and `auctions_get_watchlist` read. `auctions_watch_item`, `auctions_unwatch_item` and `auctions_mark_watchlist_seen` change the watchlist.
+- **One scope for a person's own settings: `personal`** (coordinator's ruling, 2026-12-22). It covers the watchlist and the professions of ADR-009, and whatever a later tool keeps for one person. With a scope per tool, people would have to connect their agents again for each. `upload` stays apart, because it changes data everyone sees.
+- Reading one's own watchlist, professions and uploads needs only `read`, and its line on the consent screen says so.
+- **The scope `professions` is gone.** It was live for a few hours, and no agent had connected by then. A token that has it keeps reading. When it tries to change something, it is told to connect again, like any other without `personal`.
 
 ## Checked on real prices, 2026-12-22
 

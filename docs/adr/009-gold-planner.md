@@ -80,7 +80,7 @@ Of the 494 materials of recipes someone can learn:
 ### 8. Agents
 
 - `crafting_recommend` gives the same ranking. It uses the saved professions, or others passed as arguments.
-- `crafting_get_my_professions` reads the caller's own. `crafting_set_my_professions` saves them and needs a new site-wide scope, `professions`, with its own line on the consent screen. Like `upload` ([ADR-008](008-export-uploads-and-records.md)) it is never a default, and a connection without it is told what to do.
+- `crafting_get_my_professions` reads the caller's own. `crafting_set_my_professions` saves them and needs the site-wide scope `personal` ([ADR-010](010-deals-and-watchlist.md), decision 8), with its own line on the consent screen. Like `upload` ([ADR-008](008-export-uploads-and-records.md)) it is never a default, and a connection without it is told what to do. *Changed 2026-12-22 by ADR-010: it was a scope of its own, `professions`.*
 
 ## Left out: how fast things sell
 

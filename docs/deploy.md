@@ -62,7 +62,7 @@ Members and their agents send Auctioneer exports to the `web` role, at `/auction
 
 Requests that are refused are read to the end before they are answered, within limits, because the proxies lose an answer that comes earlier (ADR-008 decision 1). A 502 on a large upload therefore means that a limit was reached, or that something new answers early.
 
-Agents that were connected before the `upload` or the `professions` scope existed keep reading. To upload, or to save professions ([ADR-009](adr/009-gold-planner.md)), their owner connects them again.
+Agents that were connected before the `upload` or the `personal` scope existed keep reading. To upload, or to change a watchlist or professions ([ADR-010](adr/010-deals-and-watchlist.md)), their owner connects them again.
 
 To remove everything one person uploaded: `workingDir: /app/auctions`, command `["/sbin/tini","--","node","--import","tsx","src/scripts/remove-uploads.ts","--email","<address>"]`. It only reports what would go until `--yes` is added.
 

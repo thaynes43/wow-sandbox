@@ -1,6 +1,5 @@
 import * as z from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { Database } from "@wow/db";
 import {
   AUCTION_CUT_PERCENT,
@@ -21,21 +20,17 @@ import {
   type StoredDeal,
   type Watch,
 } from "@wow/auctions";
-import type { McpUser } from "../auth.js";
 import { mcpLog } from "../log.js";
 import { findCategory, QUALITIES } from "./auction-browse.js";
 import { marketArg, resolveMarket, UNKNOWN_MARKET } from "./auctions.js";
-import { fail, hoursSince, itemRef, money, ok, READ_ONLY } from "./shared.js";
+import { fail, hoursSince, itemRef, money, noPersonalScope, ok, READ_ONLY } from "./shared.js";
+import { caller } from "./uploads.js";
 
 // Deals, and the caller's own watchlist (ADR-010). Whose watchlist it is comes
 // from the token, never from an argument. Reading needs `read`; changing the
-// watchlist needs the `watchlist` scope.
+// watchlist needs the `personal` scope.
 
 export const DEAL_TOOL_LIMITS = { dealsMax: 50, dealsDefault: 20, pageMax: 1000 } as const;
-
-/** What a connection without the `watchlist` scope is told. */
-export const NO_WATCHLIST_SCOPE =
-  "This connection may not change the watchlist. Disconnect this site in your agent, connect it again and allow watchlist changes on the consent screen.";
 
 const SORTS = {
   most_gain: { by: "gain", descending: true },
@@ -57,11 +52,6 @@ const MEASURE = {
 const NOTE = `Asking prices per unit in copper (1g = 100s = 10000c), not sale prices, from Blizzard's auction API (say "Source: Blizzard"). A deal is one item variant's cheapest listings: \`buy\` is how many there are and what all of them cost, \`gain\` is what selling all of them at \`worth\` would leave after the ${AUCTION_CUT_PERCENT}% auction house cut (a vendor takes none). \`measuredAgainst\` says what \`worth\` is. usual_price: the median of each day's lowest price over the last ${USUAL_PRICE.days} days, or less when the item got cheaper; it needs ${DEAL_RULE.minDays} days. other_listings: what the next listings ask, for items without that much history, so it is less sure. vendor_price: what any vendor pays, so the gain is certain. Nobody promises that an item sells.`;
 
 const CHANGES = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
-
-function caller(authInfo: AuthInfo | undefined): { userId: string; scopes: string[] } | null {
-  const user = authInfo?.extra?.user as McpUser | undefined;
-  return authInfo && user ? { userId: user.userId, scopes: authInfo.scopes } : null;
-}
 
 function dealView(deal: StoredDeal) {
   return {
@@ -212,7 +202,7 @@ export function registerDealTools(server: McpServer, db: Database): void {
     {
       title: "Watch an item",
       description:
-        "Puts an item on the signed-in user's watchlist, or changes its target price. With maxUnitPrice the watch qualifies at that price per unit or less; without it, when the item is a deal. It only watches: nothing is bought. Needs permission to change the watchlist.",
+        "Puts an item on the signed-in user's watchlist, or changes its target price. With maxUnitPrice the watch qualifies at that price per unit or less; without it, when the item is a deal. It only watches: nothing is bought. Needs permission to change the user's own data.",
       inputSchema: {
         itemId: z.number().int().positive().max(2_147_483_647).describe("The game's item id, from auctions_search_items."),
         suffixId: z.number().int().optional().describe("One variant (its suffix id). Omitted watches the item in any variant."),
@@ -223,7 +213,7 @@ export function registerDealTools(server: McpServer, db: Database): void {
     },
     async ({ itemId, suffixId, maxUnitPrice, market }, extra) => {
       const who = caller(extra.authInfo);
-      if (!who?.scopes.includes("watchlist")) return refused("auctions_watch_item");
+      if (!who?.scopes.includes("personal")) return refused("auctions_watch_item");
       const found = await resolveMarket(db, market);
       if (!found) return fail(UNKNOWN_MARKET);
       const result = await saveWatch(db, { userId: who.userId, marketId: found.id, itemId, suffixId: suffixId ?? null, target: maxUnitPrice ?? null });
@@ -240,13 +230,13 @@ export function registerDealTools(server: McpServer, db: Database): void {
     "auctions_unwatch_item",
     {
       title: "Stop watching an item",
-      description: "Takes one watch off the signed-in user's watchlist. Needs permission to change the watchlist.",
+      description: "Takes one watch off the signed-in user's watchlist. Needs permission to change the user's own data.",
       inputSchema: { watchId: z.uuid().describe("From auctions_get_watchlist.") },
       annotations: { ...CHANGES, destructiveHint: true },
     },
     async ({ watchId }, extra) => {
       const who = caller(extra.authInfo);
-      if (!who?.scopes.includes("watchlist")) return refused("auctions_unwatch_item");
+      if (!who?.scopes.includes("personal")) return refused("auctions_unwatch_item");
       const removed = await removeWatch(db, { userId: who.userId, id: watchId });
       mcpLog("tool", { name: "auctions_unwatch_item", results: removed ? 1 : 0 });
       return removed ? ok({ removed: watchId }) : fail("There is no such watch on your watchlist.");
@@ -258,7 +248,7 @@ export function registerDealTools(server: McpServer, db: Database): void {
     {
       title: "Mark the watchlist as seen",
       description:
-        "Records that the user has been told what qualifies on their watchlist, so neither the site nor an agent calls the same listings new again. Call it after telling them. Needs permission to change the watchlist.",
+        "Records that the user has been told what qualifies on their watchlist, so neither the site nor an agent calls the same listings new again. Call it after telling them. Needs permission to change the user's own data.",
       inputSchema: {
         asOf: z.iso.datetime().describe("asOf from the auctions_get_watchlist answer the user was told about."),
         market: marketArg,
@@ -267,7 +257,7 @@ export function registerDealTools(server: McpServer, db: Database): void {
     },
     async ({ asOf, market }, extra) => {
       const who = caller(extra.authInfo);
-      if (!who?.scopes.includes("watchlist")) return refused("auctions_mark_watchlist_seen");
+      if (!who?.scopes.includes("personal")) return refused("auctions_mark_watchlist_seen");
       const found = await resolveMarket(db, market);
       if (!found) return fail(UNKNOWN_MARKET);
       const watches = await listWatches(db, { userId: who.userId, marketId: found.id });
@@ -283,5 +273,5 @@ export function registerDealTools(server: McpServer, db: Database): void {
 
 function refused(name: string) {
   mcpLog("tool_refused", { name, reason: "insufficient_scope" });
-  return fail(NO_WATCHLIST_SCOPE);
+  return fail(noPersonalScope("/auctions/watchlist"));
 }

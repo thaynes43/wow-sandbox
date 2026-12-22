@@ -28,18 +28,14 @@ import {
 import { siteUrl } from "@wow/site";
 import { mcpLog } from "../log.js";
 import { aboutPrices, itemView, market, materialView, profession, skill } from "./crafting.js";
-import { fail, money, ok, READ_ONLY } from "./shared.js";
+import { fail, money, noPersonalScope, ok, READ_ONLY } from "./shared.js";
 import { caller } from "./uploads.js";
 
 // Ways to make gold with someone's trade skills (ADR-009): the same ranking as
 // the page, and the caller's own saved professions. Whose they are comes from
-// the token. Saving them needs the `professions` scope.
+// the token. Saving them needs the `personal` scope.
 
 export const GOLD_TOOL_LIMITS = { picksMax: 10, picksDefault: 5, professionsMax: 5, recipesMax: 200 } as const;
-
-/** What a connection without the `professions` scope is told. */
-export const noProfessionsScope = () =>
-  `This connection may not change your professions. Save them at ${siteUrl()}/crafting, or disconnect this site in your agent, connect it again and allow it on the consent screen. Or pass professions to crafting_recommend.`;
 
 const professionList = z
   .array(z.object({ profession, skill }))
@@ -135,9 +131,9 @@ export function registerGoldTools(server: McpServer, db: Database): void {
     },
     async ({ professions, addRecipes = [], removeRecipes = [] }, extra) => {
       const who = caller(extra.authInfo);
-      if (!who?.scopes.includes("professions")) {
+      if (!who?.scopes.includes("personal")) {
         mcpLog("tool_refused", { name: "crafting_set_my_professions", reason: "insufficient_scope" });
-        return fail(noProfessionsScope());
+        return fail(`${noPersonalScope("/crafting")} Or pass professions to crafting_recommend.`);
       }
       const problem = professions ? professionsProblem(professions) : null;
       if (problem) return fail(problem);

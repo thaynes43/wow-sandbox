@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { formatMoney, type NamedBy } from "@wow/auctions";
+import { siteUrl } from "@wow/site";
 
 // Small helpers every tool family uses.
 
@@ -8,6 +9,10 @@ export const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempoten
 export function ok(body: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(body) }] };
 }
+
+/** What a connection without the `personal` scope is told when a tool would change the person's own data. */
+export const noPersonalScope = (page: string): string =>
+  `This connection may not change your watchlist or professions. Do it at ${siteUrl()}${page}, or disconnect this site in your agent, connect it again and allow it on the consent screen.`;
 
 export function fail(message: string): CallToolResult {
   return { isError: true, content: [{ type: "text", text: message }] };

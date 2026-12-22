@@ -703,11 +703,11 @@ describe("making gold with one's own professions", () => {
     for (const scope of ["read offline_access", "read upload"]) {
       const refused = await callTool(await mintToken(scope), "crafting_set_my_professions", { professions: tailor });
       expect(refused.isError, scope).toBe(true);
-      expect(refused.text).toMatch(/may not change your professions.*https:\/\/wowforever\.example\.test\/crafting/);
+      expect(refused.text).toMatch(/may not change your watchlist or professions.*https:\/\/wowforever\.example\.test\/crafting/);
     }
     expect((await pool.query("SELECT 1 FROM crafting.professions")).rows).toHaveLength(0);
 
-    const token = await mintToken("read professions");
+    const token = await mintToken("read personal");
     const { data } = await callTool(token, "crafting_set_my_professions", { professions: [...tailor, { profession: "Cooking", skill: 10 }], addRecipes: [TUNIC] });
     expect(data).toMatchObject({ saved: { professions: [{ profession: "Tailoring", skill: 245 }, { profession: "Cooking", skill: 10 }], recipesBeyondTrainers: [{ recipeId: TUNIC }] } });
 
@@ -717,7 +717,7 @@ describe("making gold with one's own professions", () => {
   });
 
   it("saves nothing when any part is wrong", async () => {
-    const token = await mintToken("read professions");
+    const token = await mintToken("read personal");
     const before = await own(token);
     expect((await callTool(token, "crafting_set_my_professions", { professions: tailor, addRecipes: [1] })).text).toMatch(/Unknown recipe\. Nothing was saved/);
     expect((await callTool(token, "crafting_set_my_professions", { professions: [...tailor, ...tailor], removeRecipes: [TUNIC] })).isError).toBe(true);
@@ -728,7 +728,7 @@ describe("making gold with one's own professions", () => {
     const mine = await own(await mintToken());
     expect(mine.professions).toHaveLength(2);
     await as(stranger, async () => {
-      const theirs = await mintToken("read professions");
+      const theirs = await mintToken("read personal");
       expect(await own(theirs)).toMatchObject({ professions: [], recipesBeyondTrainers: [] });
       expect((await callTool(theirs, "crafting_recommend", { mode: "buy_all", market })).isError).toBe(true);
       await callTool(theirs, "crafting_set_my_professions", { professions: [{ profession: "Mining", skill: 5 }], removeRecipes: [TUNIC] });
@@ -737,6 +737,19 @@ describe("making gold with one's own professions", () => {
       expect(named.isError === true || "error" in named || (named.data as { saved: { professions: unknown[] } }).saved.professions.length === 0).toBe(true);
     });
     expect(await own(await mintToken())).toEqual(mine);
+  });
+});
+
+describe("a connection from the hours when `professions` was a scope", () => {
+  it("reads as before, and is told to connect again before it changes anything", async () => {
+    const old = await mintToken();
+    await pg.db.execute(`UPDATE oauth_access_token SET scopes = '["read", "professions"]' WHERE created_at = (SELECT max(created_at) FROM oauth_access_token)`);
+    expect((await callTool(old, "crafting_get_my_professions")).isError).toBe(false);
+    for (const [name, args] of [["crafting_set_my_professions", { professions: [] }], ["auctions_watch_item", { itemId: 2589 }]] as const) {
+      const refused = await callTool(old, name, args);
+      expect(refused.isError, name).toBe(true);
+      expect(refused.text).toMatch(/connect it again/);
+    }
   });
 });
 
@@ -796,7 +809,7 @@ describe("deals and the watchlist", () => {
     expect((price.blizzard as { variants: unknown[] }).variants[0]).toMatchObject({ usual: { copper: 100_000, days: 7 } });
   });
 
-  it("changes a watchlist only with the watchlist scope", async () => {
+  it("changes a watchlist only with the personal scope", async () => {
     const reader = await tokenOf("ada@example.test", "read upload offline_access");
     for (const [name, args] of [
       ["auctions_watch_item", { itemId: BARGAIN, market }],
@@ -805,14 +818,14 @@ describe("deals and the watchlist", () => {
     ] as const) {
       const refused = await callTool(reader, name, args);
       expect(refused.isError).toBe(true);
-      expect(refused.text).toMatch(/may not change the watchlist/);
+      expect(refused.text).toMatch(/may not change your watchlist.*example\.test\/auctions\/watchlist/);
     }
     expect((await callTool(reader, "auctions_get_watchlist", { market })).data).toMatchObject({ watching: 0, watches: [] });
   });
 
   it("keeps each person's watchlist to themselves, and says once what is new", async () => {
-    const ada = await tokenOf("ada@example.test", "read watchlist");
-    const ben = await tokenOf("ben@example.test", "read watchlist");
+    const ada = await tokenOf("ada@example.test", "read personal");
+    const ben = await tokenOf("ben@example.test", "read personal");
     const list = async (token: string) => (await callTool(token, "auctions_get_watchlist", { market })).data as { asOf: string; new: number; qualifying: number; watches: { watchId: string; item: { id: number }; new: boolean }[] };
 
     const added = await callTool(ada, "auctions_watch_item", { itemId: BARGAIN, market });
