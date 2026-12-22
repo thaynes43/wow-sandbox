@@ -11,6 +11,8 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/signin` | Sign in with Authentik |
 | `/` | The site's tools, from `app/sections.ts` |
 | `/auctions` | Every item on the auction house: search, categories, filters, sorting and change since yesterday ([ADR-006](../docs/adr/006-auction-browser.md)). The view is in the URL. `src=scan` shows the latest scan instead |
+| `/auctions/deals` | Listings well below what an item is worth, with the browser's filters ([ADR-010](../docs/adr/010-deals-and-watchlist.md)) |
+| `/auctions/watchlist` | The viewer's own watchlist: what qualifies now, what is new, target prices. `/auctions/watchlist/count` feeds the star in the header |
 | `/auctions/items/<id>` | An item's latest price per variant, the cheapest listings and what buying many costs, history chart and scans |
 | `/auctions/items/<id>/details` | What an item does, as JSON for the item card ([ADR-005](../docs/adr/005-item-details.md)); signed-in people only |
 | `/auctions/upload` | Send an Auctioneer scan, see and take back your own ([ADR-008](../docs/adr/008-export-uploads-and-records.md)). `/auctions/upload/send` takes the page's file, `/auctions/upload/<token>` an agent's one-time link (`GET` only asks whether it works). A new answer to a request with a file goes through `answerWhenSent` |
@@ -21,7 +23,7 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/oauth/*`, `/.well-known/*` | The authorization server MCP clients sign in through |
 | `/api/health` | Liveness |
 
-A new tool adds an entry to `app/sections.ts` and its own route folder. Site-wide parts (layout, sign-in, OAuth) never import a tool's package.
+A new tool adds an entry to `app/sections.ts` and its own route folder. A `mark` there puts a star with a count in the header. Site-wide parts (layout, sign-in, OAuth) never import a tool's package.
 
 ## `mcp`
 
@@ -31,6 +33,9 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | --- | --- |
 | `auctions_list_markets` | Markets (region, ruleset, faction) and each one's latest scan |
 | `auctions_browse` | The auction house filtered and sorted like the page, at most 50 items a call |
+| `auctions_find_deals` | Deals with what they cost, what they would gain and what that rests on, at most 50 a call |
+| `auctions_get_watchlist` | The caller's own watchlist: what qualifies and what is new, at most 200 |
+| `auctions_watch_item`, `auctions_unwatch_item`, `auctions_mark_watchlist_seen` | Change the caller's own watchlist. Need the `personal` scope |
 | `auctions_search_items` | Items by name or id with the latest lowest buyout, at most 25 |
 | `auctions_get_item_price` | An item's latest prices per variant in one market, and its tooltip |
 | `auctions_get_item_history` | Per-scan history of one variant, at most 200 points and 365 days |
@@ -42,7 +47,7 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | `favor_plan` | The same plan as the page: what to buy, fill and hand in for chosen rewards |
 | `crafting_recommend` | Ways to make gold with trade skills, best first, at most 10 a list, with every material and where to get it |
 | `crafting_get_my_professions` | The caller's own saved professions and recipes |
-| `crafting_set_my_professions` | Saves them. Needs the `professions` scope |
+| `crafting_set_my_professions` | Saves them. Needs the `personal` scope |
 | `crafting_list_professions` | The professions, how many recipes each has, and the recipe data's sources |
 | `crafting_search_recipes` | Recipes by words, profession and skill, at most 50 |
 | `crafting_margins` | A profession's recipes with cost, selling price and margin, at most 50 a call |

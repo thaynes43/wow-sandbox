@@ -1,4 +1,5 @@
 import type { Database } from "@wow/db";
+import { buildDeals } from "../deals/build.js";
 import { purgeExpiredApiData } from "../queries.js";
 import { BlizzardError, dynamicNamespace, type BlizzardClient, type JsonResult } from "./blizzard.js";
 import type { FeedConfig, FeedMarket } from "./config.js";
@@ -24,7 +25,8 @@ import { Summarizer, type Summary } from "./summarize.js";
 //      the last snapshot. Any failure writes nothing, so the last good data
 //      stays in place, and the run exits non-zero.
 //   3. Summarise per item variant and write one snapshot in one transaction.
-//   4. Thin old snapshots.
+//   4. Find its deals, in a transaction of their own (ADR-010).
+//   5. Thin old snapshots.
 // Then, once per run: look up item names and details, the items the site's
 // sections ask for before the listed ones, and purge expired API data.
 
@@ -42,6 +44,8 @@ export interface MarketOutcome {
   status: "written" | "unchanged" | "failed";
   snapshotId?: number;
   error?: string;
+  /** The prices are in, but looking for deals failed: none show until the next snapshot. */
+  withoutDeals?: true;
 }
 
 export interface RunOptions {
@@ -51,6 +55,8 @@ export interface RunOptions {
   log: Log;
   /** Items to know about whether listed or not, most important first. The caller names them; the feed does not know why. */
   wantedItems?: readonly number[];
+  /** What vendors ask for the goods they always sell, in copper by item id: nothing is worth more than that. */
+  vendorSells?: ReadonlyMap<number, number>;
   now?: () => Date;
 }
 
@@ -266,7 +272,16 @@ async function fetchAndWrite(opts: RunOptions, market: FeedMarket, marketId: num
     ms: Date.now() - started,
     rssMiB: rssAfterParse,
   });
-  return { market: market.slug, status: "written", snapshotId };
+  const outcome: MarketOutcome = { market: market.slug, status: "written", snapshotId };
+  const searching = Date.now();
+  try {
+    const deals = await buildDeals(db, { snapshotId, levels: summary.levels, vendorSells: opts.vendorSells });
+    log("feed.deals", { market: market.slug, snapshot: snapshotId, ...deals, ms: Date.now() - searching, rssMiB: mib() });
+  } catch (error) {
+    log("feed.deals_failed", { market: market.slug, snapshot: snapshotId, error: error instanceof Error ? error.message : String(error) });
+    outcome.withoutDeals = true;
+  }
+  return outcome;
 }
 
 /**
@@ -321,7 +336,9 @@ export async function runFeed(opts: RunOptions): Promise<{ ok: boolean; outcomes
     let marketId: number;
     try {
       marketId = await ensureMarket(db, market);
-      outcomes.push(await fetchAndWrite(opts, market, marketId));
+      const outcome = await fetchAndWrite(opts, market, marketId);
+      outcomes.push(outcome);
+      if (outcome.withoutDeals) ok = false;
     } catch (error) {
       const kind = error instanceof FeedRejected ? "rejected" : error instanceof BlizzardError ? "blizzard" : "error";
       log("feed.failed", { market: market.slug, house: market.houseId, kind, error: describe(error), keptPrevious: true });

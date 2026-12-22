@@ -34,6 +34,8 @@ export interface LevelRow {
   suffixId: number;
   unitPrice: number;
   quantity: number;
+  /** Separate auctions at this price. For the deal rule only; not stored (ADR-010). */
+  auctions: number;
 }
 
 export interface Summary {
@@ -144,9 +146,15 @@ export class Summarizer {
     const levels: LevelRow[] = [];
     for (const [itemId, byItem] of this.groups) {
       for (const [suffixId, g] of byItem) {
-        const atPrice = new Map<number, number>();
-        for (let i = 0; i < g.prices.length; i++) atPrice.set(g.prices[i]!, (atPrice.get(g.prices[i]!) ?? 0) + g.units[i]!);
-        for (const [unitPrice, quantity] of atPrice) levels.push({ itemId, suffixId, unitPrice, quantity });
+        const atPrice = new Map<number, LevelRow>();
+        for (let i = 0; i < g.prices.length; i++) {
+          const unitPrice = g.prices[i]!;
+          let level = atPrice.get(unitPrice);
+          if (!level) atPrice.set(unitPrice, (level = { itemId, suffixId, unitPrice, quantity: 0, auctions: 0 }));
+          level.quantity += g.units[i]!;
+          level.auctions++;
+        }
+        for (const level of atPrice.values()) levels.push(level);
         rows.push({
           itemId,
           suffixId,

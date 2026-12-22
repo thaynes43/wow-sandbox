@@ -11,18 +11,20 @@ export const AUTHORIZATION_TTL_SECONDS = 10 * 60;
 export const CODE_TTL_SECONDS = 60;
 
 // Site-wide scopes: one read scope covers every tool family's read tools,
-// `upload` covers the tools that send the site a file, and `professions` the
-// one that saves the person's own trade skills. A client that asks for no scope
-// gets `read` only, and a token granted before a scope existed goes without it
-// until its owner connects the agent again.
-export const SUPPORTED_SCOPES = ["read", "upload", "professions", "offline_access"] as const;
+// `upload` covers those that send the site data everyone uses, and `personal`
+// those that change what a person keeps here for themselves: their watchlist
+// and professions. A new tool of that kind uses `personal` too, so people don't
+// have to connect their agents again for it (ADR-010). A client that asks for
+// no scope gets `read` only, and a token granted before a scope existed goes
+// without it until its owner connects the agent again.
+export const SUPPORTED_SCOPES = ["read", "upload", "personal", "offline_access"] as const;
 export type SupportedScope = (typeof SUPPORTED_SCOPES)[number];
 export const DEFAULT_SCOPES: string[] = ["read"];
 
 export const SCOPE_DESCRIPTIONS: Record<string, string> = {
-  read: "Read data on this site",
+  read: "Read data on this site, including your own watchlist, professions and uploads",
   upload: "Upload files to this site in your name",
-  professions: "Change your saved professions and recipes",
+  personal: "Change your own watchlist and professions on this site",
   offline_access: "Stay connected without signing in again",
 };
 

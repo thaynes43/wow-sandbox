@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { formatCount } from "@/lib/format";
 import { Change } from "./change";
+import { DealTag } from "./deal-tag";
 import { Money } from "./money";
 
 // An item's variants, cheapest first. The page below is about the chosen one.
@@ -16,6 +17,7 @@ export interface VariantRow {
   median: number | null;
   quantity: number;
   change: number | null;
+  deal: boolean;
 }
 
 export function VariantTable({
@@ -58,6 +60,7 @@ export function VariantTable({
               >
                 {row.label}
               </Link>
+              {row.deal ? <DealTag /> : null}
             </td>
             <td className={`${td} text-right`}>
               <Money copper={row.min} />

@@ -32,7 +32,7 @@ A craft is left out, not ranked low, when any of these holds:
 | Crafting adds under 10% of what goes in (`MIN_ADDS_PERCENT`) | From one hour to the next, one item in ten moved its lowest price by 12% or more |
 | No price for the result, a material, or a farmed material to compare with | A missing price is never free (ADR-007) |
 
-- **A spike counts at the usual price.** When the cheap listings are gone, the next one may ask ten times as much. A sale therefore counts at the lower of the lowest price now and the usual lowest price: the median of each day's median over the last seven days, from the same source, complete scans only. It is computed when read and never stored.
+- **A spike counts at the usual price.** When the cheap listings are gone, the next one may ask ten times as much. A sale therefore counts at the lower of the lowest price now and the usual price, which the whole site shares ([ADR-010](010-deals-and-watchlist.md), decision 1). It is computed when read and never stored. *Changed 2026-12-22 by ADR-010: it was the last seven days, from one source, however few auctions stood behind a price.*
 - A recipe with a cooldown counts once, whatever the batch.
 - Within the list the order is what crafting adds for the chosen batch (1, 5 or 20), not a percentage. Doubling two copper helps nobody.
 
@@ -80,7 +80,7 @@ Of the 494 materials of recipes someone can learn:
 ### 8. Agents
 
 - `crafting_recommend` gives the same ranking. It uses the saved professions, or others passed as arguments.
-- `crafting_get_my_professions` reads the caller's own. `crafting_set_my_professions` saves them and needs a new site-wide scope, `professions`, with its own line on the consent screen. Like `upload` ([ADR-008](008-export-uploads-and-records.md)) it is never a default, and a connection without it is told what to do.
+- `crafting_get_my_professions` reads the caller's own. `crafting_set_my_professions` saves them and needs the site-wide scope `personal` ([ADR-010](010-deals-and-watchlist.md), decision 8), with its own line on the consent screen. Like `upload` ([ADR-008](008-export-uploads-and-records.md)) it is never a default, and a connection without it is told what to do. *Changed 2026-12-22 by ADR-010: it was a scope of its own, `professions`.*
 
 ## Left out: how fast things sell
 

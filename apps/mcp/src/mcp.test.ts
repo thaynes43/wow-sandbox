@@ -16,10 +16,11 @@ import {
 } from "@wow/oauth";
 import { createHash, randomBytes } from "node:crypto";
 import { buildApp } from "./app.js";
-import { writeMadeUpDetails, writeMadeUpMarket, type MadeUpItem } from "@wow/auctions/testing/market";
+import { writeListings, writeMadeUpDetails, writeMadeUpMarket, type MadeUpItem } from "@wow/auctions/testing/market";
 import { BROWSE_TOOL_LIMITS } from "./tools/auction-browse.js";
 import { AUCTION_TOOL_LIMITS } from "./tools/auctions.js";
 import { CRAFTING_TOOL_LIMITS } from "./tools/crafting.js";
+import { DEAL_TOOL_LIMITS } from "./tools/deals.js";
 import { FAVOR_TOOL_LIMITS } from "./tools/favor.js";
 import { UPLOAD_TOOL_LIMITS } from "./tools/uploads.js";
 
@@ -146,7 +147,7 @@ describe("tools", () => {
     token = await mintToken();
   });
 
-  it("initializes and lists its tools, each named after its section, all but two read-only", async () => {
+  it("initializes and lists its tools, each named after its section, and says which ones write", async () => {
     const init = await rpc(token, "initialize", {
       protocolVersion: "2025-06-18",
       capabilities: {},
@@ -162,12 +163,17 @@ describe("tools", () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       "auctions_browse",
       "auctions_create_upload_link",
+      "auctions_find_deals",
       "auctions_get_item_history",
       "auctions_get_item_price",
       "auctions_get_item_records",
       "auctions_get_upload",
+      "auctions_get_watchlist",
       "auctions_list_markets",
+      "auctions_mark_watchlist_seen",
       "auctions_search_items",
+      "auctions_unwatch_item",
+      "auctions_watch_item",
       "crafting_get_my_professions",
       "crafting_list_professions",
       "crafting_margins",
@@ -179,7 +185,13 @@ describe("tools", () => {
       "favor_list_rewards",
       "favor_plan",
     ]);
-    expect(tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name)).toEqual(["auctions_create_upload_link", "crafting_set_my_professions"]);
+    expect(tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name).sort()).toEqual([
+      "auctions_create_upload_link",
+      "auctions_mark_watchlist_seen",
+      "auctions_unwatch_item",
+      "auctions_watch_item",
+      "crafting_set_my_professions",
+    ]);
   });
 
   it("lists the seed markets", async () => {
@@ -691,11 +703,11 @@ describe("making gold with one's own professions", () => {
     for (const scope of ["read offline_access", "read upload"]) {
       const refused = await callTool(await mintToken(scope), "crafting_set_my_professions", { professions: tailor });
       expect(refused.isError, scope).toBe(true);
-      expect(refused.text).toMatch(/may not change your professions.*https:\/\/wowforever\.example\.test\/crafting/);
+      expect(refused.text).toMatch(/may not change your watchlist or professions.*https:\/\/wowforever\.example\.test\/crafting/);
     }
     expect((await pool.query("SELECT 1 FROM crafting.professions")).rows).toHaveLength(0);
 
-    const token = await mintToken("read professions");
+    const token = await mintToken("read personal");
     const { data } = await callTool(token, "crafting_set_my_professions", { professions: [...tailor, { profession: "Cooking", skill: 10 }], addRecipes: [TUNIC] });
     expect(data).toMatchObject({ saved: { professions: [{ profession: "Tailoring", skill: 245 }, { profession: "Cooking", skill: 10 }], recipesBeyondTrainers: [{ recipeId: TUNIC }] } });
 
@@ -705,7 +717,7 @@ describe("making gold with one's own professions", () => {
   });
 
   it("saves nothing when any part is wrong", async () => {
-    const token = await mintToken("read professions");
+    const token = await mintToken("read personal");
     const before = await own(token);
     expect((await callTool(token, "crafting_set_my_professions", { professions: tailor, addRecipes: [1] })).text).toMatch(/Unknown recipe\. Nothing was saved/);
     expect((await callTool(token, "crafting_set_my_professions", { professions: [...tailor, ...tailor], removeRecipes: [TUNIC] })).isError).toBe(true);
@@ -716,7 +728,7 @@ describe("making gold with one's own professions", () => {
     const mine = await own(await mintToken());
     expect(mine.professions).toHaveLength(2);
     await as(stranger, async () => {
-      const theirs = await mintToken("read professions");
+      const theirs = await mintToken("read personal");
       expect(await own(theirs)).toMatchObject({ professions: [], recipesBeyondTrainers: [] });
       expect((await callTool(theirs, "crafting_recommend", { mode: "buy_all", market })).isError).toBe(true);
       await callTool(theirs, "crafting_set_my_professions", { professions: [{ profession: "Mining", skill: 5 }], removeRecipes: [TUNIC] });
@@ -725,5 +737,117 @@ describe("making gold with one's own professions", () => {
       expect(named.isError === true || "error" in named || (named.data as { saved: { professions: unknown[] } }).saved.professions.length === 0).toBe(true);
     });
     expect(await own(await mintToken())).toEqual(mine);
+  });
+});
+
+describe("a connection from the hours when `professions` was a scope", () => {
+  it("reads as before, and is told to connect again before it changes anything", async () => {
+    const old = await mintToken();
+    await pg.db.execute(`UPDATE oauth_access_token SET scopes = '["read", "professions"]' WHERE created_at = (SELECT max(created_at) FROM oauth_access_token)`);
+    expect((await callTool(old, "crafting_get_my_professions")).isError).toBe(false);
+    for (const [name, args] of [["crafting_set_my_professions", { professions: [] }], ["auctions_watch_item", { itemId: 2589 }]] as const) {
+      const refused = await callTool(old, name, args);
+      expect(refused.isError, name).toBe(true);
+      expect(refused.text).toMatch(/connect it again/);
+    }
+  });
+});
+
+describe("deals and the watchlist", () => {
+  const market = "us-roleplay-horde";
+  const BARGAIN = 900_101;
+  const PLAIN = 900_102;
+  const newest = new Date(Date.now() - 20 * 60 * 1000);
+
+  const place = { slug: market, region: "us", ruleset: "roleplay", rulesetId: 3, faction: "horde" } as const;
+
+  async function tokenOf(email: string, scope?: string): Promise<string> {
+    const saved = userId;
+    const [person] = await pg.db.insert(users).values({ email }).onConflictDoNothing().returning({ id: users.id });
+    userId = person?.id ?? (await pg.db.select().from(users)).find((u) => u.email === email)!.id;
+    const token = await mintToken(scope);
+    userId = saved;
+    return token;
+  }
+
+  beforeAll(async () => {
+    // A week of prices around 10 gold, then one listing at 2.
+    const asks = [100_000, 101_000, 102_000, 103_000, 104_000];
+    for (let day = 7; day >= 1; day--) {
+      const at = new Date(newest.getTime() - day * 24.5 * 3_600_000);
+      await writeListings(pg.db, { at, market: place, deals: false, listings: [[BARGAIN, asks], [PLAIN, asks]] });
+    }
+    await writeListings(pg.db, { at: newest, market: place, listings: [[BARGAIN, [20_000, ...asks]], [PLAIN, asks]] });
+    await storeItems(pg.db, [parseItem(BARGAIN, itemRecord({ id: BARGAIN, name: "Made-up Bargain", class: [7, "Trade Goods"], subclass: [9, "Herb"] }))]);
+  });
+
+  it("finds deals with what they rest on, within the cap", async () => {
+    const token = await mintToken();
+    const { data } = await callTool(token, "auctions_find_deals", { market });
+    expect(data).toMatchObject({ source: "Blizzard", matches: 1, sort: "most_gain" });
+    expect(data).not.toHaveProperty("history");
+    expect(data!.deals).toEqual([
+      expect.objectContaining({
+        item: { id: BARGAIN, name: "Made-up Bargain", nameKnown: true, nameSource: "Blizzard", quality: 1, category: "Trade Goods", requiredLevel: 0 },
+        measuredAgainst: "usual_price",
+        worth: { copper: 100_000, text: "10g 0s 0c" },
+        belowPercent: 80,
+        buy: { units: 1, auctions: 1, cost: { copper: 20_000, text: "2g 0s 0c" } },
+        gain: { copper: 75_000, text: "7g 50s 0c" },
+        history: { days: 7, daysNeeded: 7, usualUnitPrice: { copper: 100_000, text: "10g 0s 0c" } },
+      }),
+    ]);
+    const none = async (args: Record<string, unknown>) => (await callTool(token, "auctions_find_deals", { market, ...args })).data!.matches;
+    expect(await none({ measuredAgainst: "vendor_price" })).toBe(0);
+    expect(await none({ minGain: 75_001 })).toBe(0);
+    expect(await none({ maxCost: 19_999 })).toBe(0);
+    expect(await none({ subcategory: "Herb", maxPrice: 20_000 })).toBe(1);
+    const over = await callTool(token, "auctions_find_deals", { market, limit: DEAL_TOOL_LIMITS.dealsMax + 1 });
+    expect("error" in over || over.isError).toBe(true);
+    expect((await callTool(token, "auctions_find_deals", { market: "us-pvp-horde" })).isError).toBe(true);
+    const price = (await callTool(token, "auctions_get_item_price", { itemId: PLAIN, market })).data!;
+    expect((price.blizzard as { variants: unknown[] }).variants[0]).toMatchObject({ usual: { copper: 100_000, days: 7 } });
+  });
+
+  it("changes a watchlist only with the personal scope", async () => {
+    const reader = await tokenOf("ada@example.test", "read upload offline_access");
+    for (const [name, args] of [
+      ["auctions_watch_item", { itemId: BARGAIN, market }],
+      ["auctions_unwatch_item", { watchId: "00000000-0000-4000-8000-000000000000" }],
+      ["auctions_mark_watchlist_seen", { asOf: newest.toISOString(), market }],
+    ] as const) {
+      const refused = await callTool(reader, name, args);
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toMatch(/may not change your watchlist.*example\.test\/auctions\/watchlist/);
+    }
+    expect((await callTool(reader, "auctions_get_watchlist", { market })).data).toMatchObject({ watching: 0, watches: [] });
+  });
+
+  it("keeps each person's watchlist to themselves, and says once what is new", async () => {
+    const ada = await tokenOf("ada@example.test", "read personal");
+    const ben = await tokenOf("ben@example.test", "read personal");
+    const list = async (token: string) => (await callTool(token, "auctions_get_watchlist", { market })).data as { asOf: string; new: number; qualifying: number; watches: { watchId: string; item: { id: number }; new: boolean }[] };
+
+    const added = await callTool(ada, "auctions_watch_item", { itemId: BARGAIN, market });
+    expect(added.data!.watch).toMatchObject({ item: { id: BARGAIN }, variant: "any", wants: "any deal", qualifies: true, new: true, deal: { measuredAgainst: "usual_price" } });
+    await callTool(ada, "auctions_watch_item", { itemId: PLAIN, market, maxUnitPrice: 50_000 });
+    expect((await callTool(ada, "auctions_watch_item", { itemId: 5, market })).isError).toBe(true);
+
+    expect((await list(ben)).watches).toEqual([]);
+    const mine = await list(ada);
+    expect(mine).toMatchObject({ asOf: newest.toISOString(), new: 1, qualifying: 1, watches: [{ item: { id: BARGAIN } }, { item: { id: PLAIN }, new: false }] });
+    const { watchId } = mine.watches[0]!;
+
+    // Nobody else can mark it, remove it or see it.
+    await callTool(ben, "auctions_mark_watchlist_seen", { asOf: mine.asOf, market });
+    expect((await callTool(ben, "auctions_unwatch_item", { watchId })).isError).toBe(true);
+    expect((await list(ada)).new).toBe(1);
+
+    expect((await callTool(ada, "auctions_mark_watchlist_seen", { asOf: "2026-12-01T00:00:00Z", market })).text).toMatch(/Newer data/);
+    expect((await callTool(ada, "auctions_mark_watchlist_seen", { asOf: mine.asOf, market })).data).toEqual({ seen: 1 });
+    expect(await list(ada)).toMatchObject({ new: 0, qualifying: 1 });
+
+    expect((await callTool(ada, "auctions_unwatch_item", { watchId })).data).toEqual({ removed: watchId });
+    expect((await list(ada)).watches.map((w) => w.item.id)).toEqual([PLAIN]);
   });
 });

@@ -1,5 +1,5 @@
 import { createBlizzardClient, FeedConfigError, readFeedConfig, runFeed, type Log } from "@wow/auctions/feed";
-import { CRAFTING_ITEM_IDS } from "@wow/crafting";
+import { CRAFTING_ITEM_IDS, VENDOR_GOODS } from "@wow/crafting";
 import { createDatabase } from "@wow/db";
 import { FAVOR_ITEM_IDS } from "@wow/favor";
 
@@ -11,8 +11,11 @@ import { FAVOR_ITEM_IDS } from "@wow/favor";
 //
 // This is where the site's sections meet: a section that shows items nobody may
 // have listed adds their ids to WANTED_ITEMS, and the feed looks those up first.
+// What vendors always sell comes from the crafting section: a listing above
+// that price is never a deal.
 
 const WANTED_ITEMS = [...FAVOR_ITEM_IDS, ...CRAFTING_ITEM_IDS];
+const VENDOR_SELLS = new Map(VENDOR_GOODS.map((good) => [good.itemId, good.copper]));
 
 const log: Log = (event, fields = {}) => {
   console.log(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
@@ -32,7 +35,7 @@ const { db, pool } = createDatabase(url);
 const client = createBlizzardClient({ clientId: config.clientId, clientSecret: config.clientSecret });
 try {
   log("feed.start", { markets: config.markets.map((m) => `${m.slug}=${m.houseId}`) });
-  const { ok, outcomes } = await runFeed({ db, client, config, log, wantedItems: WANTED_ITEMS });
+  const { ok, outcomes } = await runFeed({ db, client, config, log, wantedItems: WANTED_ITEMS, vendorSells: VENDOR_SELLS });
   log("feed.done", {
     ok,
     outcomes,

@@ -62,7 +62,7 @@ Members and their agents send Auctioneer exports to the `web` role, at `/auction
 
 Requests that are refused are read to the end before they are answered, within limits, because the proxies lose an answer that comes earlier (ADR-008 decision 1). A 502 on a large upload therefore means that a limit was reached, or that something new answers early.
 
-Agents that were connected before the `upload` or the `professions` scope existed keep reading. To upload, or to save professions ([ADR-009](adr/009-gold-planner.md)), their owner connects them again.
+Agents that were connected before the `upload` or the `personal` scope existed keep reading. To upload, or to change a watchlist or professions ([ADR-010](adr/010-deals-and-watchlist.md)), their owner connects them again.
 
 To remove everything one person uploaded: `workingDir: /app/auctions`, command `["/sbin/tini","--","node","--import","tsx","src/scripts/remove-uploads.ts","--email","<address>"]`. It only reports what would go until `--yes` is added.
 
@@ -77,4 +77,5 @@ The `feed` role ([ADR-003](adr/003-blizzard-auction-feed.md)) fetches each confi
 - Resources: request 256Mi, limit 512Mi. Parsing and summarising the busiest Alliance house (141,206 auctions and 98,204 commodities, 23 MB of JSON) peaked at 168 MiB on 2026-12-22.
 - Schedule: `25 * * * *`. On 2026-12-22 the houses' `Last-Modified` moved from 19:15:56 to 20:15:56 UTC and did not change at four conditional checks in between, so Blizzard updates hourly at about 16 minutes past the hour. The run comes nine minutes later. A run that finds nothing new costs two conditional requests and writes nothing, so a shift in Blizzard's timing costs at most an hour of delay.
 - Exit codes: 0 when every market was written or unchanged, 1 when one failed (the last good data stays), 2 for configuration errors.
-- Logs are JSON lines (`feed.snapshot`, `feed.unchanged`, `feed.failed`, `feed.ratio_override`, `feed.bad_last_modified`, `feed.names`, `feed.multi_bonus`, `feed.done` with `peakRssMiB`) and never carry the key or the token. `feed.names` counts the items looked up, with `stoppedBy` when it ended early (`time` is normal in the first runs). `feed.ratio_override` means a lasting drop in listings was accepted (ADR-003 decision 11).
+- After each snapshot it looks for deals ([ADR-010](adr/010-deals-and-watchlist.md)), which takes under a second. If only that fails, the prices are in, the log says `feed.deals_failed`, and the run exits 1.
+- Logs are JSON lines (`feed.snapshot`, `feed.deals`, `feed.unchanged`, `feed.failed`, `feed.ratio_override`, `feed.bad_last_modified`, `feed.names`, `feed.multi_bonus`, `feed.done` with `peakRssMiB`) and never carry the key or the token. `feed.names` counts the items looked up, with `stoppedBy` when it ended early (`time` is normal in the first runs). `feed.ratio_override` means a lasting drop in listings was accepted (ADR-003 decision 11).
