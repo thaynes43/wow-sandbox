@@ -7,9 +7,9 @@ import { registerAuctionTools } from "./tools/auctions.js";
 // and prefixes its tool names with its section (auctions_ today).
 
 export const INSTRUCTIONS = [
-  `Read-only tools for ${SITE_NAME}, a site for a small invited group of World of Warcraft Forever players.`,
+  `Read-only tools for ${SITE_NAME}, a site for a small group of World of Warcraft Forever players.`,
   "Tool names start with their section: auctions_ tools cover auction house prices.",
-  "A market is a region, a ruleset and a faction. Prices are asking prices from auction house scans, in copper (1g = 100s = 10000c); they are not sale prices, and history has gaps when nobody scanned.",
+  "A market is a region, a ruleset and a faction. Prices are asking prices in copper (1g = 100s = 10000c), not sale prices. Each price names its source: Blizzard's auction API (say \"Source: Blizzard\" when you show it; up to 30 days of history) or uploaded scans (history has gaps when nobody scanned).",
   "Results marked sampleData are made up and must not be presented as real prices.",
 ].join(" ");
 

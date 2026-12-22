@@ -12,6 +12,7 @@ One image, `ghcr.io/thaynes43/wowforever`, tagged `main`, `sha-<short>` and, fro
 | `mcp` | Deployment, `workingDir: /app/mcp` | set `PORT=8081` | `GET /healthz` |
 | `migrate` | init container before `web` and `mcp` | | exits 0 |
 | `purge` | CronJob, hourly | | exits 0 |
+| `feed` | CronJob (see below) | | exits 0; non-zero when a market failed |
 | `seed` | one-off Job, optional (made-up sample data) | | exits 0 |
 
 Both long-running roles share one public origin. Route `PathPrefix(/mcp)` to the `mcp` service and everything else to `web`.
@@ -23,13 +24,16 @@ Both long-running roles share one public origin. Route `PathPrefix(/mcp)` to the
 | `DATABASE_URL` | all | yes | `postgres://<user>:<password>@<host>:5432/<db>` (Postgres 16) |
 | `SITE_URL` | web, mcp | no | `https://wowforever.haynesnetwork.com`; an origin, no path, https in production |
 | `AUTH_SECRET` | web | yes | at least 32 random characters. Signs sessions and encrypts the stored Authentik refresh tokens; changing it signs everyone out |
-| `AUTH_ALLOWED_GROUP` | web | no | the Authentik group name, e.g. `wowforever`. No default: unset means nobody gets in |
+| `AUTH_ALLOWED_GROUP` | web | no | the value the `groups` claim must contain: `wowforever`, which the provider's scope mapping adds for everyone. It is not an Authentik group. No default: unset means nobody gets in |
 | `OIDC_ISSUER` | web | no | `https://authentik.haynesnetwork.com/application/o/wowforever/` |
 | `OIDC_CLIENT_ID` | web | no | `wowforever` |
 | `OIDC_CLIENT_SECRET` | web | yes | the Authentik provider's client secret |
 | `PORT` | web, mcp | no | 3000 for web (image default), 8081 for mcp |
 | `HOSTNAME` | web | no | `0.0.0.0` (image default) |
 | `NODE_ENV` | all | no | `production` (image default). Keeps the development issuer out |
+| `FEED_HOUSES` | feed | no | each market's Blizzard auction house id: `us-normal-alliance=<id>`, comma-separated for more. No default; a missing or malformed value stops the run |
+| `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET` | feed | yes | the Blizzard API client. Give them to the `feed` role only |
+| `FEED_MIN_LISTINGS`, `FEED_MIN_RATIO`, `FEED_NAME_BUDGET`, `FEED_NAME_PAUSE_MS` | feed | no | optional: the minimum auctions and the minimum commodities (each, default 1000), the share of the last snapshot required (0.5), names per run (400) and the pause between name lookups in ms (250). See [ADR-003](adr/003-blizzard-auction-feed.md) |
 
 If any `web` variable is missing or invalid, the site starts, logs which ones, and refuses every sign-in.
 
@@ -40,7 +44,19 @@ One OAuth2/OpenID provider and one application, slug `wowforever`:
 - Client type confidential, client id `wowforever`.
 - Redirect URI, strict: `https://wowforever.haynesnetwork.com/api/auth/callback/authentik`.
 - Grant types: `authorization_code` and `refresh_token`. The site re-checks membership with the refresh token every five minutes, so without this grant members are signed out every five minutes.
-- Scope mappings: the managed `openid`, `profile` (it carries the `groups` claim), `email` and `offline_access` mappings.
+- Scope mappings: the managed `openid`, `profile`, `email` and `offline_access` mappings, plus a `profile`-scope mapping that returns `{"groups": ["wowforever"]}`. Authentik merges it with the managed `profile` mapping, so every account's `groups` claim carries `wowforever`.
 - Signing key: an RSA key (the ID token is verified against the provider's JWKS). Subject mode: user UUID. Include claims in the ID token.
 - Access code validity 1 minute, access token 5 minutes, refresh token 30 days (an idle member signs in again after this).
-- Group `wowforever`, holding the invited players. Binding the application to that group as well makes Authentik refuse outsiders before they reach the site; the site checks the claim either way.
+- No policy binding and no group: anyone who can sign in to Authentik may use the site, a Plex login included.
+- To shut one person out, deactivate their Authentik account. Within five minutes the site's re-check gets `invalid_grant` and ends their web sessions and agent tokens.
+
+## The Blizzard feed
+
+The `feed` role ([ADR-003](adr/003-blizzard-auction-feed.md)) fetches each configured market's auction house from Blizzard and stores a per-item summary that expires within 30 days. Run it as a CronJob:
+
+- `workingDir: /app/auctions`, command `["/sbin/tini","--","node","--import","tsx","src/scripts/feed.ts"]`.
+- `concurrencyPolicy: Forbid`; a run takes a few seconds, plus up to two minutes of paced item-name lookups.
+- Resources: request 256Mi, limit 512Mi. Parsing and summarising the busiest Alliance house (141,206 auctions and 98,204 commodities, 23 MB of JSON) peaked at 168 MiB on 2026-12-22.
+- Schedule: `25 * * * *`. On 2026-12-22 the houses' `Last-Modified` moved from 19:15:56 to 20:15:56 UTC and did not change at four conditional checks in between, so Blizzard updates hourly at about 16 minutes past the hour. The run comes nine minutes later. A run that finds nothing new costs two conditional requests and writes nothing, so a shift in Blizzard's timing costs at most an hour of delay.
+- Exit codes: 0 when every market was written or unchanged, 1 when one failed (the last good data stays), 2 for configuration errors.
+- Logs are JSON lines (`feed.snapshot`, `feed.unchanged`, `feed.failed`, `feed.names`, `feed.multi_bonus`, `feed.done` with `peakRssMiB`) and never carry the key or the token.

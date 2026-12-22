@@ -1,6 +1,6 @@
 # wow-sandbox
 
-World of Warcraft Forever tools: one site for a small invited group, with an MCP server for their agents, plus in-game addons.
+World of Warcraft Forever tools: one site for a small group of players, with an MCP server for their agents, plus in-game addons.
 
 | Folder | Contents |
 | --- | --- |

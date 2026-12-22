@@ -3,21 +3,28 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Database } from "@wow/db";
 import {
+  BLIZZARD_LIMITS,
   DEFAULT_MARKET_SLUG,
   findMarket,
   formatMoney,
+  getBlizzardItemHistory,
+  getBlizzardItemPrices,
   getItem,
   getItemHistory,
+  getItemOverview,
   getItemPrices,
   listMarkets,
   searchItems,
+  variantLabel,
   type MarketSummary,
 } from "@wow/auctions";
 import { mcpLog } from "../log.js";
 
 // The auction house tool family. Every name starts with `auctions_` so other
 // tool families can sit beside it on the one /mcp server. All read-only; every
-// result is bounded by the caps below.
+// result is bounded by the caps below. Prices come from two sources that never
+// mix, and every price says which: Blizzard's auction API ("Blizzard", the
+// newest data and up to 30 days of history, ADR-003) or uploaded scans.
 
 export const AUCTION_TOOL_LIMITS = {
   searchMax: 25,
@@ -28,7 +35,10 @@ export const AUCTION_TOOL_LIMITS = {
   historyDaysDefault: 30,
 } as const;
 
-const PRICE_NOTE = "Asking prices from auction house scans, in copper (1g = 100s = 10000c). They are not sale prices.";
+const PRICE_NOTE =
+  "Asking prices per unit in copper (1g = 100s = 10000c), not sale prices. `blizzard` prices come from Blizzard's auction API (source: Blizzard); `scan` prices come from uploaded auction house scans. Variants are keyed by suffix id, which is the item's bonus id (0 for none).";
+
+const BLIZZARD = "Blizzard";
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
@@ -66,6 +76,9 @@ function marketView(market: MarketSummary) {
     latestScanAt: market.latestScanAt?.toISOString() ?? null,
     latestScanAgeHours: hoursSince(market.latestScanAt),
     sampleData: market.latestScanSource === "seed",
+    blizzard: market.latestBlizzardAt
+      ? { source: BLIZZARD, dataAt: market.latestBlizzardAt.toISOString(), dataAgeHours: hoursSince(market.latestBlizzardAt) }
+      : null,
   };
 }
 
@@ -81,7 +94,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
     {
       title: "List auction markets",
       description:
-        "List the auction house markets (region, ruleset and faction; Forever has no realms) with the time of each one's latest scan.",
+        "List the auction house markets (region, ruleset and faction; Forever has no realms) with the time of each one's newest Blizzard data and latest scan.",
       inputSchema: {},
       annotations: READ_ONLY,
     },
@@ -96,7 +109,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
     "auctions_search_items",
     {
       title: "Search auction items",
-      description: `Find items by name or id. Each hit carries its lowest per-unit buyout in the market's latest scan that listed it. ${PRICE_NOTE}`,
+      description: `Find items by name or id. Each hit carries its lowest per-unit buyout in the market's newest Blizzard data and in the latest scan that listed it. An item nobody can name yet is called "Item <id>". ${PRICE_NOTE}`,
       inputSchema: {
         query: z.string().min(1).max(64).describe("Part of an item name, or an item id."),
         market: marketArg,
@@ -122,10 +135,19 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
         items: hits.map((hit) => ({
           id: hit.id,
           name: hit.name,
+          nameKnown: hit.nameKnown,
           quality: hit.quality,
-          variants: hit.variantCount,
-          lowestUnitBuyout: money(hit.lowestUnitBuyout),
-          lastSeenAt: hit.lastSeenAt?.toISOString() ?? null,
+          blizzard: hit.blizzardDataAt
+            ? { source: BLIZZARD, lowestUnitBuyout: money(hit.blizzardLowestUnitBuyout), dataAt: hit.blizzardDataAt.toISOString() }
+            : null,
+          scan: hit.lastSeenAt
+            ? {
+                lowestUnitBuyout: money(hit.lowestUnitBuyout),
+                scannedAt: hit.lastSeenAt.toISOString(),
+                sampleData: found.latestScanSource === "seed",
+                variants: hit.variantCount,
+              }
+            : null,
         })),
       });
     },
@@ -135,36 +157,57 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
     "auctions_get_item_price",
     {
       title: "Get an item's latest price",
-      description: `The latest scan result for each variant (random suffix) of an item in one market: lowest and median per-unit buyout, lowest bid, auctions, quantity and scan age. ${PRICE_NOTE}`,
+      description: `An item's newest prices in one market, per variant (suffix id = bonus id): from Blizzard's newest data (lowest and median per-unit buyout, auctions, quantity, data time) and from the latest scan that listed it. ${PRICE_NOTE}`,
       inputSchema: { itemId: itemIdArg, market: marketArg },
       annotations: READ_ONLY,
     },
     async ({ itemId, market }) => {
       const found = await resolveMarket(db, market);
       if (!found) return fail(UNKNOWN_MARKET);
-      const item = await getItem(db, itemId);
+      const item = await getItemOverview(db, itemId, found.id);
       if (!item) return fail(`No item with id ${itemId}. Use auctions_search_items to find one.`);
-      const prices = await getItemPrices(db, { itemId, marketId: found.id });
-      mcpLog("tool", { name: "auctions_get_item_price", results: prices.length });
+      const [blizzard, prices, scanItem] = await Promise.all([
+        getBlizzardItemPrices(db, { itemId, marketId: found.id }),
+        getItemPrices(db, { itemId, marketId: found.id }),
+        getItem(db, itemId),
+      ]);
+      mcpLog("tool", { name: "auctions_get_item_price", results: (blizzard?.variants.length ?? 0) + prices.length });
       return ok({
-        item: { id: item.id, name: item.name, quality: item.quality },
+        item: { id: item.id, name: item.name, nameKnown: item.nameKnown, quality: item.quality },
         market: found.slug,
         note: PRICE_NOTE,
-        variants: prices.map((p) => ({
-          suffixId: p.suffixId,
-          suffixName: p.suffixName,
-          scannedAt: p.scannedAt.toISOString(),
-          scanAgeHours: hoursSince(p.scannedAt),
-          sampleData: p.source === "seed",
-          auctions: p.auctions,
-          quantity: p.quantity,
-          minUnitBuyout: money(p.minUnitBuyout),
-          medianUnitBuyout: money(p.medianUnitBuyout),
-          minUnitBid: money(p.minUnitBid),
-        })),
-        unseenVariants: item.variants
-          .filter((v) => !prices.some((p) => p.suffixId === v.suffixId))
-          .map((v) => ({ suffixId: v.suffixId, suffixName: v.suffixName })),
+        blizzard: blizzard
+          ? {
+              source: BLIZZARD,
+              dataAt: blizzard.snapshot.dataAt.toISOString(),
+              dataAgeHours: hoursSince(blizzard.snapshot.dataAt),
+              variants: blizzard.variants.map((v) => ({
+                suffixId: v.suffixId,
+                variant: variantLabel(v.suffixId, item.variants.find((x) => x.suffixId === v.suffixId)?.suffixName ?? null),
+                auctions: v.auctions,
+                quantity: v.quantity,
+                minUnitBuyout: money(v.minUnitBuyout),
+                medianUnitBuyout: money(v.medianUnitBuyout),
+              })),
+            }
+          : null,
+        scan: {
+          variants: prices.map((p) => ({
+            suffixId: p.suffixId,
+            suffixName: p.suffixName,
+            scannedAt: p.scannedAt.toISOString(),
+            scanAgeHours: hoursSince(p.scannedAt),
+            sampleData: p.source === "seed",
+            auctions: p.auctions,
+            quantity: p.quantity,
+            minUnitBuyout: money(p.minUnitBuyout),
+            medianUnitBuyout: money(p.medianUnitBuyout),
+            minUnitBid: money(p.minUnitBid),
+          })),
+          unseenVariants: (scanItem?.variants ?? [])
+            .filter((v) => !prices.some((p) => p.suffixId === v.suffixId))
+            .map((v) => ({ suffixId: v.suffixId, suffixName: v.suffixName })),
+        },
       });
     },
   );
@@ -173,22 +216,25 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
     "auctions_get_item_history",
     {
       title: "Get an item's price history",
-      description: `Per-scan history of one item variant in one market, oldest first, with the lowest and highest minimum buyout among the returned points (not all-time records). History has gaps when nobody scanned. ${PRICE_NOTE}`,
+      description: `History of one item variant in one market, oldest first, from one source: "blizzard" (Blizzard's data, at most ${BLIZZARD_LIMITS.historyDaysMax} days, hourly for the last day and daily before) or "scans" (uploaded scans; gaps when nobody scanned). Includes the lowest and highest minimum buyout among the returned points (not all-time records). ${PRICE_NOTE}`,
       inputSchema: {
         itemId: itemIdArg,
         suffixId: z
           .number()
           .int()
           .optional()
-          .describe("The variant's suffix id from auctions_get_item_price; 0 or omitted means no suffix, or the first variant."),
+          .describe("The variant's suffix id (bonus id) from auctions_get_item_price; omitted means no suffix, or the first variant."),
         market: marketArg,
+        source: z.enum(["blizzard", "scans"]).optional().describe('Which prices: "blizzard" (default) or "scans".'),
         days: z
           .number()
           .int()
           .min(1)
           .max(AUCTION_TOOL_LIMITS.historyDaysMax)
           .optional()
-          .describe(`Look back this many days; default ${AUCTION_TOOL_LIMITS.historyDaysDefault}.`),
+          .describe(
+            `Look back this many days; default ${AUCTION_TOOL_LIMITS.historyDaysDefault}. Blizzard history stops at ${BLIZZARD_LIMITS.historyDaysMax}.`,
+          ),
         limit: z
           .number()
           .int()
@@ -199,39 +245,65 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
       },
       annotations: READ_ONLY,
     },
-    async ({ itemId, suffixId, market, days, limit }) => {
+    async ({ itemId, suffixId, market, source, days, limit }) => {
       const found = await resolveMarket(db, market);
       if (!found) return fail(UNKNOWN_MARKET);
-      const item = await getItem(db, itemId);
+      const item = await getItemOverview(db, itemId, found.id);
       if (!item) return fail(`No item with id ${itemId}. Use auctions_search_items to find one.`);
+      // A named suffix id is used as given (the variant list is capped); an
+      // omitted one means no suffix, else the first variant.
       const variant =
         suffixId !== undefined && suffixId !== 0
-          ? item.variants.find((v) => v.suffixId === suffixId)
+          ? (item.variants.find((v) => v.suffixId === suffixId) ?? { suffixId, suffixName: null })
           : (item.variants.find((v) => v.suffixId === 0) ?? item.variants[0]);
-      if (!variant) return fail(`Item ${itemId} has no variant with suffix id ${suffixId}.`);
-      const history = await getItemHistory(db, {
-        itemId,
-        suffixId: variant.suffixId,
-        marketId: found.id,
-        days: Math.min(days ?? AUCTION_TOOL_LIMITS.historyDaysDefault, AUCTION_TOOL_LIMITS.historyDaysMax),
-        limit: Math.min(limit ?? AUCTION_TOOL_LIMITS.historyPointsDefault, AUCTION_TOOL_LIMITS.historyPointsMax),
+      if (!variant) return fail(`Item ${itemId} has no variant in this market.`);
+      const base = {
+        item: { id: item.id, name: item.name, nameKnown: item.nameKnown, quality: item.quality },
+        variant: { suffixId: variant.suffixId, variant: variantLabel(variant.suffixId, variant.suffixName) },
+        market: found.slug,
+        note: PRICE_NOTE,
+      };
+      const range = (r: { lowest: { copper: number; at: Date } | null; highest: { copper: number; at: Date } | null }) => ({
+        lowestMinUnitBuyout: r.lowest ? { ...money(r.lowest.copper), at: r.lowest.at.toISOString() } : null,
+        highestMinUnitBuyout: r.highest ? { ...money(r.highest.copper), at: r.highest.at.toISOString() } : null,
       });
+      const points = Math.min(limit ?? AUCTION_TOOL_LIMITS.historyPointsDefault, AUCTION_TOOL_LIMITS.historyPointsMax);
+      const window = Math.min(days ?? AUCTION_TOOL_LIMITS.historyDaysDefault, AUCTION_TOOL_LIMITS.historyDaysMax);
+
+      if ((source ?? "blizzard") === "blizzard") {
+        const history = await getBlizzardItemHistory(db, {
+          itemId,
+          suffixId: variant.suffixId,
+          marketId: found.id,
+          days: window,
+          limit: points,
+        });
+        mcpLog("tool", { name: "auctions_get_item_history", results: history.points.length });
+        return ok({
+          ...base,
+          source: BLIZZARD,
+          days: history.days,
+          truncated: history.truncated,
+          rangeInReturnedPoints: range(history.range),
+          points: history.points.map((p) => ({
+            dataAt: p.at.toISOString(),
+            minUnitBuyout: p.minUnitBuyout,
+            medianUnitBuyout: p.medianUnitBuyout,
+            quantity: p.quantity,
+            auctions: p.auctions,
+          })),
+        });
+      }
+
+      const history = await getItemHistory(db, { itemId, suffixId: variant.suffixId, marketId: found.id, days: window, limit: points });
       mcpLog("tool", { name: "auctions_get_item_history", results: history.points.length });
       return ok({
-        item: { id: item.id, name: item.name, quality: item.quality },
-        variant: { suffixId: variant.suffixId, suffixName: variant.suffixName },
-        market: found.slug,
+        ...base,
+        source: "scans",
+        sampleData: found.latestScanSource === "seed",
         days: history.days,
         truncated: history.truncated,
-        note: PRICE_NOTE,
-        rangeInReturnedPoints: {
-          lowestMinUnitBuyout: history.range.lowest
-            ? { ...money(history.range.lowest.copper), at: history.range.lowest.at.toISOString() }
-            : null,
-          highestMinUnitBuyout: history.range.highest
-            ? { ...money(history.range.highest.copper), at: history.range.highest.at.toISOString() }
-            : null,
-        },
+        rangeInReturnedPoints: range(history.range),
         points: history.points.map((p) => ({
           scannedAt: p.scannedAt.toISOString(),
           minUnitBuyout: p.minUnitBuyout,

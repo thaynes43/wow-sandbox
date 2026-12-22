@@ -114,7 +114,15 @@ export function seriesGeometry(
   return { d, dots };
 }
 
-export function PriceChart({ points, label }: { points: ChartPoint[]; label: string }) {
+export function PriceChart({
+  points,
+  label,
+  emptyText = "No scans in this range.",
+}: {
+  points: ChartPoint[];
+  label: string;
+  emptyText?: string;
+}) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
   const [active, setActive] = useState<number | null>(null);
@@ -157,7 +165,7 @@ export function PriceChart({ points, label }: { points: ChartPoint[]; label: str
   }, [points, width]);
 
   if (!geometry) {
-    return <p className="py-10 text-center text-sm text-fg-2">No scans in this range.</p>;
+    return <p className="py-10 text-center text-sm text-fg-2">{emptyText}</p>;
   }
   const { ticks, x, y, xTicks, plotH, right } = geometry;
   const last = points[points.length - 1]!;

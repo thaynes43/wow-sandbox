@@ -9,7 +9,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
-  description: "Tools for a small invited group of World of Warcraft Forever players.",
+  description: "Tools for World of Warcraft Forever players.",
   robots: { index: false, follow: false },
 };
 

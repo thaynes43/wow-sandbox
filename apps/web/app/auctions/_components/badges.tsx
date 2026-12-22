@@ -14,6 +14,15 @@ export function SampleBadge() {
   );
 }
 
+/** Blizzard's terms ask that its data names Blizzard as the source (ADR-001). */
+export function BlizzardSource() {
+  return (
+    <span className="inline-flex items-center rounded border border-line px-1.5 py-0.5 text-xs font-medium text-fg-2">
+      Source: Blizzard
+    </span>
+  );
+}
+
 /** "Scanned 2 h ago", with the exact time on hover; flags scans older than a day. */
 export function ScanAge({ at, prefix = "Scanned" }: { at: Date; prefix?: string }) {
   const stale = isStale(at);

@@ -10,6 +10,6 @@ export const SECTIONS: Section[] = [
   {
     href: "/auctions",
     title: "Auctions",
-    description: "Item prices and price history from auction house scans.",
+    description: "Item prices and price history from Blizzard and auction house scans.",
   },
 ];

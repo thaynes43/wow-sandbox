@@ -4,7 +4,7 @@ Both apps ship in one image (`ghcr.io/thaynes43/wowforever`, see the [Dockerfile
 
 ## `web`
 
-The site, Next.js. Every page needs a signed-in member of the allowed Authentik group ([ADR-002](../docs/adr/002-site-stack-and-access.md)).
+The site, Next.js. Every page needs a signed-in Authentik user whose `groups` claim carries the site's value ([ADR-002](../docs/adr/002-site-stack-and-access.md)).
 
 | Path | What |
 | --- | --- |

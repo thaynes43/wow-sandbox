@@ -1,0 +1,233 @@
+import type { Database } from "@wow/db";
+import { purgeExpiredApiData } from "../queries.js";
+import { BlizzardError, dynamicNamespace, type BlizzardClient, type JsonResult } from "./blizzard.js";
+import type { FeedConfig, FeedMarket } from "./config.js";
+import { lookUpNames } from "./names.js";
+import { ensureMarket, idsNeedingNames, previousSnapshot, storeNames, thinSnapshots, writeSnapshot, type PreviousSnapshot } from "./store.js";
+import { Summarizer, type Summary } from "./summarize.js";
+
+// One feed run (ADR-003). For each configured market:
+//   1. Ask for the house's auctions and commodities with If-Modified-Since
+//      (Blizzard's Last-Modified from the newest snapshot). Both 304: nothing
+//      changed, nothing is written.
+//   2. Check the responses: the right house, the right faction, an auctions
+//      list, few malformed listings, and not implausibly fewer listings than
+//      the last snapshot. Any failure writes nothing, so the last good data
+//      stays in place, and the run exits non-zero.
+//   3. Summarise per item variant and write one snapshot in one transaction.
+//   4. Thin old snapshots, purge expired API data, and look up a few names.
+
+export type Log = (event: string, fields?: Record<string, unknown>) => void;
+
+export class FeedRejected extends Error {
+  override name = "FeedRejected";
+}
+
+/** Share of listings that may be malformed before the whole response is refused. */
+export const MAX_INVALID_SHARE = 0.01;
+
+export interface MarketOutcome {
+  market: string;
+  status: "written" | "unchanged" | "failed";
+  snapshotId?: number;
+  error?: string;
+}
+
+export interface RunOptions {
+  db: Database;
+  client: BlizzardClient;
+  config: Pick<FeedConfig, "markets" | "minListings" | "minRatio" | "nameBudget" | "namePauseMs">;
+  log: Log;
+  now?: () => Date;
+}
+
+const mib = () => Math.round(process.memoryUsage().rss / 1048576);
+
+function housePath(market: FeedMarket): string {
+  return `/data/wow/ruleset/${market.rulesetId}/auctions/${market.houseId}`;
+}
+
+async function fetchList(
+  client: BlizzardClient,
+  market: FeedMarket,
+  path: string,
+  since: Date | null,
+): Promise<JsonResult> {
+  return client.get(market.region, path, dynamicNamespace(market.region), { ifModifiedSince: since });
+}
+
+function checkHouse(market: FeedMarket, body: unknown): unknown[] {
+  const house = body as { id?: unknown; name?: unknown; auctions?: unknown } | null;
+  if (house?.id !== market.houseId) throw new FeedRejected(`house ${market.houseId} answered with a different id`);
+  const name = typeof house.name === "string" ? house.name : "";
+  if (!name.toLowerCase().includes(market.faction)) {
+    throw new FeedRejected(`house ${market.houseId} is "${name.slice(0, 60)}", but the market is ${market.faction}`);
+  }
+  if (!Array.isArray(house.auctions)) throw new FeedRejected(`house ${market.houseId} has no auctions list`);
+  return house.auctions;
+}
+
+function checkCommodities(market: FeedMarket, body: unknown): unknown[] {
+  const list = (body as { auctions?: unknown } | null)?.auctions;
+  if (!Array.isArray(list)) throw new FeedRejected(`house ${market.houseId} commodities have no auctions list`);
+  return list;
+}
+
+function checkPlausible(summary: Summary, previous: PreviousSnapshot | null, market: FeedMarket, config: RunOptions["config"]): void {
+  const listings = summary.auctionCount + summary.commodityCount;
+  if (summary.invalid > listings * MAX_INVALID_SHARE) {
+    throw new FeedRejected(`${summary.invalid} of ${listings} listings are malformed`);
+  }
+  // A few auctions with more than one bonus id are left out and counted; many
+  // would mean Blizzard changed the shape, and the listing key needs a decision.
+  if (summary.multiBonus > summary.auctionCount * MAX_INVALID_SHARE) {
+    throw new FeedRejected(`${summary.multiBonus} of ${summary.auctionCount} auctions carry more than one bonus id`);
+  }
+  // Each endpoint on its own, so an empty commodities list cannot hide behind a full auctions list.
+  if (summary.auctionCount < config.minListings) {
+    throw new FeedRejected(`only ${summary.auctionCount} auctions, fewer than the minimum of ${config.minListings}`);
+  }
+  if (summary.commodityCount < config.minListings) {
+    throw new FeedRejected(`only ${summary.commodityCount} commodities, fewer than the minimum of ${config.minListings}`);
+  }
+  if (previous && previous.houseId === market.houseId) {
+    const floor = (n: number) => Math.floor(n * config.minRatio);
+    if (summary.auctionCount < floor(previous.auctionCount)) {
+      throw new FeedRejected(`only ${summary.auctionCount} auctions against ${previous.auctionCount} last time`);
+    }
+    if (summary.commodityCount < floor(previous.commodityCount)) {
+      throw new FeedRejected(`only ${summary.commodityCount} commodities against ${previous.commodityCount} last time`);
+    }
+  }
+}
+
+async function fetchAndWrite(opts: RunOptions, market: FeedMarket, marketId: number): Promise<MarketOutcome> {
+  const { db, client, config, log } = opts;
+  const now = opts.now ?? (() => new Date());
+  const previous = await previousSnapshot(db, marketId);
+  const sameHouse = previous?.houseId === market.houseId;
+  const fetchedAt = now();
+  const started = Date.now();
+
+  const auctionsPath = housePath(market);
+  const commoditiesPath = `${auctionsPath}/commodities`;
+  let auctions = await fetchList(client, market, auctionsPath, sameHouse ? previous!.auctionsModifiedAt : null);
+  let commodities = await fetchList(client, market, commoditiesPath, sameHouse ? previous!.commoditiesModifiedAt : null);
+  if (auctions.status === 304 && commodities.status === 304) {
+    log("feed.unchanged", { market: market.slug, house: market.houseId, dataAt: previous?.auctionsModifiedAt?.toISOString() ?? null });
+    return { market: market.slug, status: "unchanged", snapshotId: previous!.id };
+  }
+  // One side changed: a snapshot needs both, so fetch the other in full.
+  if (auctions.status === 304) auctions = await fetchList(client, market, auctionsPath, null);
+  if (commodities.status === 304) commodities = await fetchList(client, market, commoditiesPath, null);
+  if (auctions.status !== 200 || commodities.status !== 200) throw new FeedRejected("unexpected response status");
+
+  const summarizer = new Summarizer();
+  summarizer.addAuctions(checkHouse(market, auctions.body));
+  const auctionsBytes = auctions.bytes;
+  auctions = { status: 304, lastModified: auctions.lastModified }; // drop the parsed body before the next one
+  summarizer.addCommodities(checkCommodities(market, commodities.body));
+  const commoditiesBytes = commodities.bytes;
+  const auctionsModifiedAt = auctions.lastModified;
+  const commoditiesModifiedAt = commodities.lastModified;
+  commodities = { status: 304, lastModified: commoditiesModifiedAt };
+  const summary = summarizer.finish();
+  const rssAfterParse = mib();
+
+  checkPlausible(summary, previous, market, config);
+  if (summary.multiBonus > 0) {
+    log("feed.multi_bonus", { market: market.slug, skipped: summary.multiBonus, note: "auctions with more than one bonus id are left out of the summary" });
+  }
+
+  const snapshotId = await writeSnapshot(db, {
+    marketId,
+    houseId: market.houseId,
+    fetchedAt,
+    auctionsModifiedAt,
+    commoditiesModifiedAt,
+    auctionCount: summary.auctionCount,
+    commodityCount: summary.commodityCount,
+    skippedCount: summary.multiBonus,
+    rows: summary.rows,
+    levels: summary.levels,
+  });
+  log("feed.snapshot", {
+    market: market.slug,
+    house: market.houseId,
+    snapshot: snapshotId,
+    dataAt: auctionsModifiedAt?.toISOString() ?? null,
+    auctions: summary.auctionCount,
+    commodities: summary.commodityCount,
+    rows: summary.rows.length,
+    levels: summary.levels.length,
+    multiBonus: summary.multiBonus,
+    invalid: summary.invalid,
+    bidOnly: summary.bidOnly,
+    bytes: auctionsBytes + commoditiesBytes,
+    ms: Date.now() - started,
+    rssMiB: rssAfterParse,
+  });
+  return { market: market.slug, status: "written", snapshotId };
+}
+
+/**
+ * Runs every configured market. Resolves ok=true only if every market
+ * succeeded. One market's failure, at any step, does not stop the others or
+ * the purge.
+ */
+export async function runFeed(opts: RunOptions): Promise<{ ok: boolean; outcomes: MarketOutcome[] }> {
+  const { db, client, config, log } = opts;
+  const outcomes: MarketOutcome[] = [];
+  let ok = true;
+  let namesLeft = config.nameBudget;
+  const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+  for (const market of config.markets) {
+    let outcome: MarketOutcome;
+    let marketId: number;
+    try {
+      marketId = await ensureMarket(db, market);
+      outcome = await fetchAndWrite(opts, market, marketId);
+    } catch (error) {
+      const kind = error instanceof FeedRejected ? "rejected" : error instanceof BlizzardError ? "blizzard" : "error";
+      log("feed.failed", { market: market.slug, house: market.houseId, kind, error: describe(error), keptPrevious: true });
+      outcomes.push({ market: market.slug, status: "failed", error: describe(error) });
+      ok = false;
+      continue;
+    }
+    outcomes.push(outcome);
+
+    try {
+      const thinned = await thinSnapshots(db, marketId);
+      if (thinned > 0) log("feed.thinned", { market: market.slug, snapshots: thinned });
+
+      // Names: the ids this snapshot lists, a few hundred per run.
+      if (outcome.snapshotId !== undefined && namesLeft > 0) {
+        const ids = await idsNeedingNames(db, outcome.snapshotId, namesLeft);
+        if (ids.length > 0) {
+          const lookup = await lookUpNames(client, market.region, ids, config.namePauseMs);
+          await storeNames(db, lookup.names);
+          namesLeft -= lookup.names.length;
+          log("feed.names", {
+            market: market.slug,
+            asked: lookup.names.length,
+            found: lookup.names.filter((n) => n.found).length,
+            ...(lookup.stoppedBy ? { stoppedBy: lookup.stoppedBy } : {}),
+          });
+        }
+      }
+    } catch (error) {
+      log("feed.upkeep_failed", { market: market.slug, error: describe(error) });
+      ok = false;
+    }
+  }
+
+  try {
+    const purged = await purgeExpiredApiData(db);
+    if (purged.snapshots + purged.itemPrices + purged.itemNames + purged.priceLevels > 0) log("feed.purged", { ...purged });
+  } catch (error) {
+    log("feed.purge_failed", { error: describe(error) });
+    ok = false;
+  }
+  return { ok, outcomes };
+}

@@ -4,7 +4,9 @@ import { marketLabel } from "./markets.js";
 
 // Read model for the auction pages and MCP tools. Every result is bounded: the
 // limits below are hard caps, and callers asking for more get the cap.
-// All prices are asking prices from scans, in copper. None are sales.
+// All prices are asking prices in copper. None are sales. Scan prices come
+// from uploads (permanent); Blizzard prices come from the API tables, read only
+// through the live_* views (ADR-001, ADR-003).
 
 export const LIMITS = {
   queryLength: 64,
@@ -26,16 +28,31 @@ export interface MarketSummary {
   label: string;
   latestScanAt: Date | null;
   latestScanSource: "upload" | "seed" | null;
+  /** Time of the newest live Blizzard data (Blizzard's Last-Modified). */
+  latestBlizzardAt: Date | null;
+}
+
+/** What the site shows for an item Blizzard has no name for (ADR-003). */
+export const itemLabel = (id: number) => `Item ${id}`;
+
+/** A variant's label: its suffix name if we have one, else its bonus id. */
+export function variantLabel(suffixId: number, suffixName: string | null): string {
+  return suffixName ?? (suffixId === 0 ? "No bonus" : `Bonus ${suffixId}`);
 }
 
 export interface ItemHit {
   id: number;
+  /** The item's name, or "Item <id>" when nobody knows it yet. */
   name: string;
+  nameKnown: boolean;
   quality: number | null;
   variantCount: number;
   /** Lowest per-unit buyout across variants in the latest scan that listed the item. */
   lowestUnitBuyout: number | null;
   lastSeenAt: Date | null;
+  /** Lowest per-unit buyout across variants in the newest Blizzard data, if listed there. */
+  blizzardLowestUnitBuyout: number | null;
+  blizzardDataAt: Date | null;
 }
 
 export interface ItemDetail {
@@ -115,17 +132,28 @@ function toMarket(row: Record<string, unknown>): MarketSummary {
     label: marketLabel(market),
     latestScanAt: dateOrNull(row.latest_scan_at),
     latestScanSource: (row.latest_scan_source as "upload" | "seed" | null) ?? null,
+    latestBlizzardAt: dateOrNull(row.latest_blizzard_at),
   };
 }
 
+/** Blizzard's time for a snapshot: the older Last-Modified of its two endpoints, else the fetch time. */
+export const SNAPSHOT_DATA_AT = sql.raw(
+  "coalesce(least(b.auctions_modified_at, b.commodities_modified_at), b.fetched_at)",
+);
+
 const MARKET_SELECT = sql`
   SELECT m.id, m.slug, m.region, m.ruleset, m.faction,
-         latest.scanned_at AS latest_scan_at, latest.source AS latest_scan_source
+         latest.scanned_at AS latest_scan_at, latest.source AS latest_scan_source,
+         blizzard.data_at AS latest_blizzard_at
     FROM auctions.markets m
     LEFT JOIN LATERAL (
       SELECT s.scanned_at, s.source FROM auctions.scans s
        WHERE s.market_id = m.id ORDER BY s.scanned_at DESC LIMIT 1
-    ) latest ON true`;
+    ) latest ON true
+    LEFT JOIN LATERAL (
+      SELECT ${SNAPSHOT_DATA_AT} AS data_at FROM auctions.live_api_snapshots b
+       WHERE b.market_id = m.id ORDER BY b.fetched_at DESC LIMIT 1
+    ) blizzard ON true`;
 
 export async function listMarkets(db: Database): Promise<MarketSummary[]> {
   const result = await db.execute(sql`${MARKET_SELECT} ORDER BY m.region, m.ruleset, m.faction LIMIT 100`);
@@ -151,38 +179,69 @@ export async function searchItems(
   const query = normalizeQuery(input.query);
   if (!query) return [];
   const limit = clampInt(input.limit, LIMITS.searchDefault, 1, LIMITS.searchMax);
-  const pattern = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const escaped = query.replace(/[\\%_]/g, (c) => `\\${c}`);
+  const pattern = `%${escaped}%`;
   const idMatch = /^\d{1,9}$/.test(query) ? Number(query) : -1;
 
+  // Names come from uploads (auctions.items) first, then Blizzard's live names.
+  // An item Blizzard lists but nobody can name is found by its id.
   const result = await db.execute(sql`
-    SELECT i.id, i.name, i.quality,
-           (SELECT count(*) FROM auctions.item_variants v WHERE v.item_id = i.id)::int AS variant_count,
-           latest.lowest, latest.scanned_at
-      FROM auctions.items i
+    WITH latest AS (
+      SELECT b.id, ${SNAPSHOT_DATA_AT} AS data_at FROM auctions.live_api_snapshots b
+       WHERE b.market_id = ${input.marketId} ORDER BY b.fetched_at DESC LIMIT 1
+    ), candidates AS (
+      SELECT i.id AS item_id FROM auctions.items i WHERE i.id = ${idMatch} OR i.name ILIKE ${pattern}
+      UNION
+      SELECT n.item_id FROM auctions.live_api_item_names n
+       WHERE n.found AND (n.item_id = ${idMatch} OR n.name ILIKE ${pattern})
+      UNION
+      SELECT p.item_id FROM auctions.live_api_item_prices p JOIN latest ON p.snapshot_id = latest.id
+       WHERE p.item_id = ${idMatch}
+    ), named AS (
+      SELECT c.item_id, coalesce(i.name, n.name) AS name, coalesce(i.quality, n.quality) AS quality
+        FROM candidates c
+        LEFT JOIN auctions.items i ON i.id = c.item_id
+        LEFT JOIN auctions.live_api_item_names n ON n.item_id = c.item_id AND n.found
+    )
+    SELECT x.item_id, x.name, x.quality,
+           (SELECT count(*) FROM auctions.item_variants v WHERE v.item_id = x.item_id)::int AS variant_count,
+           scan.lowest, scan.scanned_at, bliz.lowest AS blizzard_lowest, bliz.data_at AS blizzard_data_at
+      FROM named x
       LEFT JOIN LATERAL (
         SELECT s.scanned_at, min(s.min_unit_buyout) AS lowest
           FROM auctions.scan_item_summaries s
-         WHERE s.market_id = ${input.marketId} AND s.item_id = i.id
+         WHERE s.market_id = ${input.marketId} AND s.item_id = x.item_id
            AND s.scanned_at = (
-             SELECT max(x.scanned_at) FROM auctions.scan_item_summaries x
-              WHERE x.market_id = ${input.marketId} AND x.item_id = i.id)
+             SELECT max(y.scanned_at) FROM auctions.scan_item_summaries y
+              WHERE y.market_id = ${input.marketId} AND y.item_id = x.item_id)
          GROUP BY s.scanned_at
-      ) latest ON true
-     WHERE i.id = ${idMatch} OR i.name ILIKE ${pattern}
-     ORDER BY (i.id = ${idMatch}) DESC,
-              (lower(i.name) LIKE lower(${query.replace(/[\\%_]/g, (c) => `\\${c}`) + "%"})) DESC,
-              similarity(i.name, ${query}) DESC,
-              i.name
+      ) scan ON true
+      LEFT JOIN LATERAL (
+        SELECT min(p.min_unit_buyout) AS lowest, max(latest.data_at) AS data_at
+          FROM auctions.live_api_item_prices p JOIN latest ON p.snapshot_id = latest.id
+         WHERE p.item_id = x.item_id
+      ) bliz ON true
+     ORDER BY (x.item_id = ${idMatch}) DESC,
+              (lower(coalesce(x.name, '')) LIKE lower(${escaped + "%"})) DESC,
+              similarity(coalesce(x.name, ''), ${query}) DESC,
+              x.name NULLS LAST, x.item_id
      LIMIT ${limit}`);
 
-  return result.rows.map((row) => ({
-    id: num(row.id),
-    name: String(row.name),
-    quality: numOrNull(row.quality),
-    variantCount: num(row.variant_count),
-    lowestUnitBuyout: numOrNull(row.lowest),
-    lastSeenAt: dateOrNull(row.scanned_at),
-  }));
+  return result.rows.map((row) => {
+    const id = num(row.item_id);
+    const name = (row.name as string | null) ?? null;
+    return {
+      id,
+      name: name ?? itemLabel(id),
+      nameKnown: name !== null,
+      quality: numOrNull(row.quality),
+      variantCount: num(row.variant_count),
+      lowestUnitBuyout: numOrNull(row.lowest),
+      lastSeenAt: dateOrNull(row.scanned_at),
+      blizzardLowestUnitBuyout: numOrNull(row.blizzard_lowest),
+      blizzardDataAt: row.blizzard_lowest === null ? null : dateOrNull(row.blizzard_data_at),
+    };
+  });
 }
 
 export async function getItem(db: Database, itemId: number): Promise<ItemDetail | null> {
@@ -306,9 +365,18 @@ export async function getLatestScan(
   };
 }
 
-/** Deletes Blizzard API data past its expiry (ADR-001). */
-export async function purgeExpiredApiData(db: Database): Promise<{ snapshots: number; itemPrices: number }> {
-  const result = await db.execute(sql`SELECT snapshots, item_prices FROM auctions.purge_expired_api_data()`);
+/** Deletes Blizzard API data past its expiry (ADR-001): snapshots, prices, price levels and item names. */
+export async function purgeExpiredApiData(
+  db: Database,
+): Promise<{ snapshots: number; itemPrices: number; itemNames: number; priceLevels: number }> {
+  const result = await db.execute(
+    sql`SELECT snapshots, item_prices, item_names, price_levels FROM auctions.purge_expired_api_data()`,
+  );
   const row = result.rows[0] ?? {};
-  return { snapshots: num(row.snapshots ?? 0), itemPrices: num(row.item_prices ?? 0) };
+  return {
+    snapshots: num(row.snapshots ?? 0),
+    itemPrices: num(row.item_prices ?? 0),
+    itemNames: num(row.item_names ?? 0),
+    priceLevels: num(row.price_levels ?? 0),
+  };
 }

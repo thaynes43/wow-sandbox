@@ -6,8 +6,8 @@ import { mcpLog } from "./log.js";
 
 // The only way into /mcp: a bearer token issued by the site's authorization
 // server (the web app), checked against the shared database on every request.
-// The user comes from the token, never from tool arguments. Removal from the
-// Authentik group revokes the user's tokens, and the next request fails here.
+// The user comes from the token, never from tool arguments. Deactivating the
+// user in Authentik revokes their tokens, and the next request fails here.
 //
 //   missing, unknown, revoked, expired or wrong-audience token -> 401 with a
 //     WWW-Authenticate header pointing at the resource metadata, so the client

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # One image, one role per command (ADR-002): web (default), mcp, migrate,
-# seed and purge. Node 24 on Alpine, non-root, tini for signals. The pattern is
+# seed, purge and feed. Node 24 on Alpine, non-root, tini for signals. The pattern is
 # Cigar Journal's: the web app is a Next.js standalone server, and every other
 # role is a pruned `pnpm deploy` subtree that runs TypeScript through tsx.
 # tools/ (the fake OIDC issuer, the dev launcher) never reaches the runtime.
@@ -31,7 +31,7 @@ COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
 # migrate: @wow/db with its SQL migrations.
 COPY --from=build /out/migrate ./migrate
-# seed and purge: @wow/auctions.
+# seed, purge and feed: @wow/auctions.
 COPY --from=build /out/auctions ./auctions
 # mcp: the MCP server.
 COPY --from=build /out/mcp ./mcp
@@ -57,4 +57,8 @@ ENTRYPOINT ["/sbin/tini", "--"]
 #   purge          workingDir /app/auctions
 #                  command ["/sbin/tini","--","node","--import","tsx","src/scripts/purge.ts"]
 #                  Deletes Blizzard API data past its expiry. Run it on a schedule.
+#   feed           workingDir /app/auctions
+#                  command ["/sbin/tini","--","node","--import","tsx","src/scripts/feed.ts"]
+#                  Fetches Blizzard's auction data for FEED_HOUSES (ADR-003). Needs
+#                  BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET; run it on a schedule.
 CMD ["node", "apps/web/server.js"]
