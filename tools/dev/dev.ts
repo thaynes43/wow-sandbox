@@ -1,0 +1,60 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { seedSampleData } from "@wow/auctions";
+import { startTestPostgres } from "@wow/db/testing";
+import { defaultPersonas, startFakeOidc } from "@wow/fake-oidc";
+
+// `pnpm dev`: the whole site on this machine with nothing real in it. A
+// throwaway Postgres with the made-up seed data, the stand-in Authentik
+// (pick a made-up person on its page), the web app on :3000 and the MCP
+// server on :8081. Everything is discarded on exit.
+
+if (process.env.NODE_ENV === "production") {
+  console.error("pnpm dev is for development only");
+  process.exit(1);
+}
+
+const SITE_URL = "http://localhost:3000";
+const GROUP = "wowforever";
+const CLIENT = { clientId: "wowforever-dev", clientSecret: randomBytes(16).toString("hex") };
+
+const pg = await startTestPostgres();
+const seeded = await seedSampleData(pg.db);
+console.log(`[dev] postgres ready, sample data: ${seeded.scans} scans`);
+
+const idp = await startFakeOidc({
+  port: Number(process.env.FAKE_OIDC_PORT ?? 9400),
+  client: { ...CLIENT, redirectUris: [`${SITE_URL}/api/auth/callback/authentik`] },
+  personas: defaultPersonas(GROUP),
+});
+console.log(`[dev] fake Authentik at ${idp.issuer}`);
+
+const env = {
+  ...process.env,
+  NODE_ENV: "development",
+  SITE_URL,
+  DATABASE_URL: pg.url,
+  AUTH_SECRET: randomBytes(32).toString("hex"),
+  AUTH_ALLOWED_GROUP: GROUP,
+  OIDC_ISSUER: idp.issuer,
+  OIDC_CLIENT_ID: CLIENT.clientId,
+  OIDC_CLIENT_SECRET: CLIENT.clientSecret,
+};
+
+const children: ChildProcess[] = [
+  spawn("pnpm", ["--filter", "@wow/web", "exec", "next", "dev", "--webpack", "--port", "3000"], { env, stdio: "inherit" }),
+  spawn("pnpm", ["--filter", "@wow/mcp", "exec", "tsx", "src/index.ts"], { env: { ...env, PORT: "8081" }, stdio: "inherit" }),
+];
+
+let stopping = false;
+async function stop(): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  for (const child of children) child.kill("SIGTERM");
+  await idp.stop();
+  await pg.stop();
+  process.exit(0);
+}
+process.on("SIGINT", () => void stop());
+process.on("SIGTERM", () => void stop());
+for (const child of children) child.on("exit", () => void stop());

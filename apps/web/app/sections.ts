@@ -1,0 +1,15 @@
+// The site's sections, in nav order. The header and the home page read this
+// list; a new tool adds one entry here and its own route folder.
+export interface Section {
+  href: string;
+  title: string;
+  description: string;
+}
+
+export const SECTIONS: Section[] = [
+  {
+    href: "/auctions",
+    title: "Auctions",
+    description: "Item prices and price history from auction house scans.",
+  },
+];

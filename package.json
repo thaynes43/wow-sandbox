@@ -8,7 +8,18 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "pnpm -r test",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "build": "pnpm --filter @wow/web build",
+    "dev": "pnpm --filter @wow/dev start",
     "check:addons": "node tools/check-addons/cli.js addons"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@wow/config": "workspace:*",
+    "eslint": "9.39.5",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
   }
 }

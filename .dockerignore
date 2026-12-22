@@ -1,0 +1,17 @@
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/next-env.d.ts
+.git
+.github
+*.log
+.env
+.env.*
+
+# Not part of the image.
+docs
+addons
+WTF
+SavedVariables

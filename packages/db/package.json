@@ -1,0 +1,29 @@
+{
+  "name": "@wow/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/embedded-pg.ts",
+    "./migrate": "./src/scripts/migrate.ts",
+    "./seed": "./src/scripts/seed.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "migrate": "tsx src/scripts/migrate.ts",
+    "seed": "tsx src/scripts/seed.ts",
+    "purge": "tsx src/scripts/purge.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "tsx": "4.23.15"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@wow/config": "workspace:*",
+    "embedded-postgres": "16.16.0-beta.19"
+  }
+}

@@ -2,3 +2,11 @@ packages:
   - apps/*
   - packages/*
   - tools/*
+
+# Build scripts are opt-in. esbuild ships a native binary; the embedded
+# Postgres package rebuilds its shared-library links for the test suite.
+allowBuilds:
+  esbuild: true
+  "@embedded-postgres/linux-x64": true
+  sharp: true
+  unrs-resolver: true
