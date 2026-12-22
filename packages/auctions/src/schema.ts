@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, integer, pgSchema, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, integer, jsonb, pgSchema, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import type { ItemDetails } from "./details.js";
 
 // Auction tables, all in the `auctions` Postgres schema (migration 0003 is
 // authoritative). Upload-derived history and Blizzard API data are separate
@@ -85,6 +86,15 @@ export const apiItemNames = auctionsSchema.table("api_item_names", {
   found: boolean("found").notNull(),
   name: text("name"),
   quality: smallint("quality"),
+  itemClassId: smallint("item_class_id"),
+  itemClass: text("item_class"),
+  itemSubclassId: smallint("item_subclass_id"),
+  itemSubclass: text("item_subclass"),
+  inventoryType: text("inventory_type"),
+  itemLevel: smallint("item_level"),
+  requiredLevel: smallint("required_level"),
+  details: jsonb("details").$type<ItemDetails>(),
+  detailsVersion: smallint("details_version"),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });

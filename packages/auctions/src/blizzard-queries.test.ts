@@ -8,7 +8,8 @@ import {
   getItemOverview,
   getLatestBlizzardPrices,
 } from "./blizzard-queries.js";
-import { storeNames, writeSnapshot } from "./feed/store.js";
+import { parseItem } from "./feed/items.js";
+import { storeItems, writeSnapshot } from "./feed/store.js";
 import { getLatestPriceLevels } from "./price-levels.js";
 import { findMarket, getLatestScan, listMarkets, searchItems, variantLabel } from "./queries.js";
 import { seedSampleData } from "./seed.js";
@@ -60,10 +61,10 @@ beforeAll(async () => {
       { itemId: 2589, suffixId: 0, unitPrice: 13, quantity: 300 },
     ],
   });
-  await storeNames(pg.db, [
-    { itemId: 900701, found: true, name: "Made-up Ridge Boots", quality: 2 },
-    { itemId: 900702, found: true, name: "Made-up Ore", quality: 1 },
-    { itemId: 900777, found: false, name: null, quality: null },
+  await storeItems(pg.db, [
+    parseItem(900701, { id: 900701, name: "Made-up Ridge Boots", quality: { type: "UNCOMMON" } }),
+    parseItem(900702, { id: 900702, name: "Made-up Ore", quality: { type: "COMMON" } }),
+    parseItem(900777, null),
   ]);
 });
 

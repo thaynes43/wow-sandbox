@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FeedConfigError, parseHouses, readFeedConfig } from "./config.js";
-import { parseItem } from "./names.js";
+import { parseItem } from "./items.js";
 import { Summarizer, weightedMedian } from "./summarize.js";
 
 // Made-up listings and ids throughout.
@@ -54,7 +54,7 @@ describe("FEED_HOUSES", () => {
 
   it("checks the tuning values", () => {
     const config = readFeedConfig({ FEED_HOUSES: "us-normal-alliance=4001", ...KEY });
-    expect(config).toMatchObject({ minListings: 1000, minRatio: 0.5, ratioGraceHours: 3, nameBudget: 400, namePauseMs: 250 });
+    expect(config).toMatchObject({ minListings: 1000, minRatio: 0.5, ratioGraceHours: 3, nameBudget: 2500, namePauseMs: 50 });
     expect(readFeedConfig({ FEED_HOUSES: "us-normal-alliance=4001", ...KEY, FEED_RATIO_GRACE_HOURS: "6" }).ratioGraceHours).toBe(6);
     for (const bad of ["0", "-1", "two", "721"]) {
       expect(() => readFeedConfig({ FEED_HOUSES: "us-normal-alliance=4001", ...KEY, FEED_RATIO_GRACE_HOURS: bad }), bad).toThrow(
@@ -127,11 +127,12 @@ describe("summary", () => {
 
 describe("item names", () => {
   it("reads the name and quality, and treats anything else as not found", () => {
-    expect(parseItem(900001, { id: 900001, name: "Made-up Cloth", quality: { type: "UNCOMMON" } })).toEqual({
+    expect(parseItem(900001, { id: 900001, name: "Made-up Cloth", quality: { type: "UNCOMMON" } })).toMatchObject({
       itemId: 900001,
       found: true,
       name: "Made-up Cloth",
       quality: 2,
+      details: { id: 900001, name: "Made-up Cloth", quality: 2 },
     });
     expect(parseItem(900001, { id: 900001, name: " Made-up\u0000 Cloth\n" }).name).toBe("Made-up Cloth");
     expect(parseItem(900001, { id: 900002, name: "Other" }).found).toBe(false);

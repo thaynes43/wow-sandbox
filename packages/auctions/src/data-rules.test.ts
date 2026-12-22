@@ -214,6 +214,23 @@ describe("API item names and price levels follow the same expiry rules", () => {
   });
 });
 
+describe("item details live and die with the name", () => {
+  it("rejects details without a version, for an item Blizzard does not have, or too large, and a category without details", async () => {
+    const insert = (columns: string, values: ReturnType<typeof sql>) =>
+      sql`INSERT INTO auctions.api_item_names (item_id, found, name, fetched_at, expires_at, ${sql.raw(columns)})
+          VALUES (900010, true, 'Made-up Boots', now(), now() + interval '1 day', ${values})`;
+    await rejects(insert("details", sql`'{}'`), /details_whole/);
+    await rejects(insert("details, details_version", sql`'[]', 1`), /details_bounded/);
+    await rejects(insert("details, details_version", sql`jsonb_build_object('name', repeat('x', 100001)), 1`), /details_bounded/);
+    await rejects(insert("item_class_id", sql`4`), /category_with_details/);
+    await rejects(
+      sql`INSERT INTO auctions.api_item_names (item_id, found, fetched_at, expires_at, details, details_version)
+          VALUES (900010, false, now(), now() + interval '1 day', '{}', 1)`,
+      /details_found/,
+    );
+  });
+});
+
 describe("permanent history takes no API data", () => {
   it("keeps scan price levels to scans: they need a scan, and an API snapshot is not one", async () => {
     await snapshot("0 seconds", "1 day");

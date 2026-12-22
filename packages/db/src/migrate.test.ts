@@ -16,7 +16,7 @@ afterAll(async () => {
 describe("migrate", () => {
   it("applies every migration once and is idempotent", async () => {
     const first = await migrate(pg.url);
-    expect(first.applied).toEqual(["0001_identity.sql", "0002_oauth.sql", "0003_auctions.sql", "0004_blizzard_feed.sql"]);
+    expect(first.applied).toEqual(["0001_identity.sql", "0002_oauth.sql", "0003_auctions.sql", "0004_blizzard_feed.sql", "0005_item_details.sql"]);
     const second = await migrate(pg.url);
     expect(second.applied).toEqual([]);
   });

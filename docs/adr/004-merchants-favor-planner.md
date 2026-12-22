@@ -21,7 +21,7 @@ How it works in the game:
 - Blizzard's API has no currency, vendor or recipe list for Forever, so it cannot supply the rewards or their costs.
 - **Confirmed** means two or more independent sites agree; where one differs, the record's note says so. Anything else is **unconfirmed**, and the page and the MCP tools say so.
 - To correct a number, edit the record and set `checked`. Tests check the file for consistency.
-- The facts come from published guides, in our own words. Blizzard's item records were used once to check crate contents. No API response is stored, so the 30-day rule of ADR-001 is not touched.
+- The facts come from published guides, in our own words. Blizzard's item records were used once to check crate contents. No API response is stored in the file, so the 30-day rule of ADR-001 is not touched. What an item does comes from Blizzard at run time ([ADR-005](005-item-details.md)) and never goes into the file.
 
 ### 2. The simple plan within 10% is the recommended one
 

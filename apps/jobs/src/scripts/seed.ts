@@ -1,5 +1,5 @@
+import { seedSampleData } from "@wow/auctions";
 import { createDatabase } from "@wow/db";
-import { seedSampleData } from "../seed.js";
 
 // The `seed` image role: loads made-up sample data. Idempotent; replaces only
 // scans with source 'seed', never uploads.

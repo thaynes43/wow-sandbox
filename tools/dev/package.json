@@ -11,6 +11,7 @@
     "@wow/auctions": "workspace:*",
     "@wow/db": "workspace:*",
     "@wow/fake-oidc": "workspace:*",
+    "@wow/favor": "workspace:*",
     "embedded-postgres": "16.16.0-beta.19",
     "tsx": "4.23.15"
   },

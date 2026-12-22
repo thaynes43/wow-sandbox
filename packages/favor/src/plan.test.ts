@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { PRICE_LEVEL_LIMITS, type ItemPriceLevels } from "@wow/auctions";
 import { CRATES, LIMITS, MATERIALS, PLAN_LIMITS, REWARDS, searchRewards } from "./data/index.js";
+import { FAVOR_ITEM_IDS, rewardLines } from "./items.js";
 import { planFavor, pricedItemIds, SIMPLE_EXTRA_PERCENT, type PlanRequest } from "./plan.js";
 
 // Real crates and rewards, made-up prices.
@@ -268,5 +269,37 @@ describe("searching rewards", () => {
     expect(searchRewards({ query: " chain  BELT " }).every((r) => r.name.endsWith("Chain Belt"))).toBe(true);
     expect(searchRewards({ query: "chain belt" })).toHaveLength(5);
     expect(searchRewards({ query: "mount" }).map((r) => r.name)).toContain("Reins of the Pack Kodo");
+  });
+
+  it("finds a reward by what it does", () => {
+    const lines = { 250364: "Drink to gain 9 Agility. Made up.", 251366: "Waist · Mail · +2 Agility", 250996: null };
+    expect(searchRewards({ query: "agility", lines }).map((r) => r.itemId)).toEqual(
+      expect.arrayContaining([250364, 251366]),
+    );
+    expect(searchRewards({ query: "waist agility", lines }).map((r) => r.itemId)).toEqual([251366]);
+    expect(searchRewards({ profession: "Alchemy", query: "agility", lines }).map((r) => r.itemId)).toEqual([250364]);
+    expect(searchRewards({ query: "null", lines })).toEqual([]);
+  });
+});
+
+describe("what the rewards do", () => {
+  it("is asked for every item the section shows, rewards first, each once", () => {
+    expect(new Set(FAVOR_ITEM_IDS).size).toBe(FAVOR_ITEM_IDS.length);
+    expect(FAVOR_ITEM_IDS.slice(0, 2)).toEqual([REWARDS[0]!.itemId, REWARDS[1]!.itemId]);
+    const shown = [...REWARDS.flatMap((r) => [r.itemId, r.hordeItemId ?? r.itemId]), ...CRATES.flatMap((c) => [c.itemId, c.sealedItemId, ...c.fills.map((f) => f.itemId)])];
+    expect(shown.filter((id) => !FAVOR_ITEM_IDS.includes(id))).toEqual([]);
+  });
+
+  it("is one line each, null without a record at Blizzard, and absent when there is nothing to say", () => {
+    const thing = { id: 1, name: "Made-up Thing" };
+    const lines = rewardLines(
+      new Map([
+        [1, { ...thing, effects: ["Use: Glows."] }],
+        [2, { ...thing, recipe: { item: { ...thing, slot: "Feet", stats: ["+3 Agility"] }, materials: [] } }],
+        [3, null],
+        [4, { ...thing, slot: "Tabard" }],
+      ]),
+    );
+    expect(lines).toEqual({ 1: "Glows.", 2: "Feet · +3 Agility", 3: null });
   });
 });

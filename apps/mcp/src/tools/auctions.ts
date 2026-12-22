@@ -4,6 +4,7 @@ import type { Database } from "@wow/db";
 import {
   BLIZZARD_LIMITS,
   DEFAULT_MARKET_SLUG,
+  findItemDetails,
   findMarket,
   getBlizzardItemHistory,
   getBlizzardItemPrices,
@@ -138,7 +139,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
     "auctions_get_item_price",
     {
       title: "Get an item's latest price",
-      description: `An item's newest prices in one market, per variant (suffix id = bonus id): from Blizzard's newest data (lowest and median per-unit buyout, auctions, quantity, data time) and from the latest scan that listed it. ${PRICE_NOTE}`,
+      description: `An item's newest prices in one market, per variant (suffix id = bonus id): from Blizzard's newest data (lowest and median per-unit buyout, auctions, quantity, data time) and from the latest scan that listed it. \`details\` is the item's tooltip from Blizzard: type, stats, effects and needs, and for a recipe what it makes and its materials; a random bonus is not part of it. ${PRICE_NOTE}`,
       inputSchema: { itemId: itemIdArg, market: marketArg },
       annotations: READ_ONLY,
     },
@@ -147,7 +148,8 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
       if (!found) return fail(UNKNOWN_MARKET);
       const item = await getItemOverview(db, itemId, found.id);
       if (!item) return fail(`No item with id ${itemId}. Use auctions_search_items to find one.`);
-      const [blizzard, prices, scanItem] = await Promise.all([
+      const [details, blizzard, prices, scanItem] = await Promise.all([
+        findItemDetails(db, itemId),
         getBlizzardItemPrices(db, { itemId, marketId: found.id }),
         getItemPrices(db, { itemId, marketId: found.id }),
         getItem(db, itemId),
@@ -155,6 +157,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
       mcpLog("tool", { name: "auctions_get_item_price", results: (blizzard?.variants.length ?? 0) + prices.length });
       return ok({
         item: { id: item.id, name: item.name, nameKnown: item.nameKnown, quality: item.quality },
+        details: { source: BLIZZARD, ...details },
         market: found.slug,
         note: PRICE_NOTE,
         blizzard: blizzard

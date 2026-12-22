@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, users } from "@wow/db";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
 import { markets, seedSampleData } from "@wow/auctions";
+import { parseItem, storeItems } from "@wow/auctions/feed";
+import { itemRecord } from "@wow/auctions/testing";
 import { revokeUserAccess } from "@wow/auth";
 import {
   createAuthorizationTransaction,
@@ -289,6 +291,40 @@ describe("favor tools", () => {
     expect(all.data).toMatchObject({ truncated: true, matches: 327 });
     const tooMany = await callTool(token, "favor_list_rewards", { limit: 1000 });
     expect(tooMany.isError || tooMany.error).toBeTruthy();
+  });
+
+  describe("with item details", () => {
+    // Made-up details for two real reward ids; a third has no record at Blizzard.
+    const elixir = { id: 900901, name: "Made-up Elixir", effects: ["Use: Drink to gain 9 Agility. (3 Sec Cooldown)"], requiredLevel: 20 };
+    beforeAll(async () => {
+      const recipe = itemRecord({ id: 250364, name: "Recipe: Made-up Elixir", skill: ["Alchemy", 275], makes: elixir, materials: [[900902, "Made-up Herb", 3]] });
+      await storeItems(pg.db, [parseItem(250364, recipe), parseItem(250996, null)]);
+    });
+
+    it("says what a reward does, makes and takes, and finds it by that", async () => {
+      const { data } = await callTool(token, "favor_list_rewards", { query: "drink agility" });
+      expect(data).toMatchObject({ matches: 1 });
+      expect((data!.rewards as unknown[])[0]).toMatchObject({
+        itemId: 250364,
+        does: "Drink to gain 9 Agility.",
+        makes: { itemId: 900901, name: "Made-up Elixir", needs: ["Requires Level 20"], materials: [{ itemId: 900902, name: "Made-up Herb", quantity: 3 }] },
+        blizzardRecord: "found",
+      });
+      const smog = await callTool(token, "favor_list_rewards", { query: "disorienting smog" });
+      expect((smog.data!.rewards as unknown[])[0]).toMatchObject({ itemId: 250996, does: null, makes: null, blizzardRecord: "no_record" });
+      const other = await callTool(token, "favor_list_rewards", { query: "certification", limit: 1 });
+      expect((other.data!.rewards as unknown[])[0]).toMatchObject({ does: null, makes: null, blizzardRecord: "not_yet" });
+    });
+
+    it("gives one item's whole tooltip with its price", async () => {
+      const { data } = await callTool(token, "auctions_get_item_price", { itemId: 250364 });
+      expect(data!.details).toMatchObject({
+        source: "Blizzard",
+        status: "found",
+        details: { needs: ["Requires Alchemy (275)"], recipe: { item: { effects: ["Use: Drink to gain 9 Agility. (3 Sec Cooldown)"] } } },
+      });
+      expect((await callTool(token, "auctions_get_item_price", { itemId: 2589 })).data!.details).toEqual({ source: "Blizzard", status: "not_yet" });
+    });
   });
 
   it("lists the crates a level can open and where to hand them in", async () => {

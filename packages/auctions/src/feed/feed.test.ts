@@ -2,10 +2,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
 import { getLatestPriceLevels } from "../price-levels.js";
+import { findItemDetails, getItemDetails } from "../item-details.js";
 import { purgeExpiredApiData } from "../queries.js";
+import { itemRecord } from "../testing/item-record.js";
 import { createBlizzardClient, TOKEN_URL } from "./blizzard.js";
 import { parseHouses } from "./config.js";
-import { runFeed, type Log } from "./run.js";
+import { LOOKUP_WINDOW_MS, runFeed, type Log } from "./run.js";
 import { KEEP_ALL_MS, thinSnapshots } from "./store.js";
 
 // The feed against embedded Postgres and a fake Blizzard. Every listing, id,
@@ -26,7 +28,10 @@ interface FakeState {
   tokenStatus: number;
   houseStatus: number;
   truncate: boolean;
-  items: Record<number, string>;
+  /** A name, or a whole made-up record; ids not here answer 404. */
+  items: Record<number, string | Record<string, unknown>>;
+  /** Item ids that answer with this status instead. */
+  itemErrors: Record<number, number>;
   requests: { path: string; ifModifiedSince: string | null; auth: string | null }[];
 }
 
@@ -40,6 +45,7 @@ function freshState(): FakeState {
     houseStatus: 200,
     truncate: false,
     items: { 900001: "Made-up Blade", 900500: "Made-up Cloth" },
+    itemErrors: {},
     requests: [],
   };
 }
@@ -78,8 +84,11 @@ function fakeFetch(state: FakeState): typeof fetch {
     state.requests.push({ path: url.pathname, ifModifiedSince: ims, auth: headers.get("authorization") });
     const item = /^\/data\/wow\/item\/(\d+)$/.exec(url.pathname);
     if (item) {
-      const name = state.items[Number(item[1])];
-      return name ? Response.json({ id: Number(item[1]), name, quality: { type: "COMMON" } }) : new Response("", { status: 404 });
+      const id = Number(item[1]);
+      if (state.itemErrors[id]) return new Response("", { status: state.itemErrors[id] });
+      const known = state.items[id];
+      if (known === undefined) return new Response("", { status: 404 });
+      return Response.json(typeof known === "string" ? { id, name: known, quality: { type: "COMMON" } } : known);
     }
     const isCommodities = url.pathname.endsWith("/commodities");
     const lm = isCommodities ? (state.commoditiesLastModified ?? state.lastModified) : state.lastModified;
@@ -104,15 +113,22 @@ let state: FakeState;
 let events: { event: string; fields: Record<string, unknown> }[];
 const log: Log = (event, fields = {}) => events.push({ event, fields });
 
-async function run(overrides: Partial<{ minListings: number; minRatio: number; ratioGraceHours: number; nameBudget: number }> = {}) {
+async function run(
+  overrides: Partial<{ minListings: number; minRatio: number; ratioGraceHours: number; nameBudget: number }> = {},
+  options: { wantedItems?: number[]; now?: () => Date } = {},
+) {
   const client = createBlizzardClient({ clientId: "id", clientSecret: "secret", fetch: fakeFetch(state) });
   return runFeed({
     db: pg.db,
     client,
     log,
     config: { markets: MARKET, minListings: 1000, minRatio: 0.5, ratioGraceHours: 3, nameBudget: 0, namePauseMs: 0, ...overrides },
+    ...options,
   });
 }
+
+/** The item ids asked for since the last reset, in order. */
+const askedItems = () => state.requests.flatMap((r) => (r.path.startsWith("/data/wow/item/") ? [Number(r.path.split("/").at(-1))] : []));
 
 async function count(table: string): Promise<number> {
   const result = await pg.db.execute(sql.raw(`SELECT count(*)::int AS n FROM auctions.${table}`));
@@ -469,6 +485,107 @@ describe("item names", () => {
     await run({ nameBudget: 5 });
     expect(await count("api_item_names")).toBe(5);
     expect(events.find((e) => e.event === "feed.names")?.fields.asked).toBe(5);
+  });
+});
+
+describe("item details", () => {
+  // A made-up recipe nobody lists, what it makes, and a material.
+  const boots = { id: 901001, name: "Made-up Boots", class: [4, "Armor"] as [number, string], subclass: [1, "Cloth"] as [number, string], slot: ["FEET", "Feet"] as [string, string], level: 41, requiredLevel: 36, stats: [["Agility", 7]] as [string, number][] };
+  const pattern = { id: 901000, name: "Pattern: Made-up Boots", makes: boots, materials: [[901002, "Made-up Thread", 3]] as [number, string, number][] };
+  beforeEach(() => {
+    Object.assign(state.items, { 901000: itemRecord(pattern), 901001: itemRecord(boots), 901002: itemRecord({ id: 901002, name: "Made-up Thread", reagent: true }) });
+  });
+
+  it("come with the name in one call, and expire with it", async () => {
+    state.items[900001] = itemRecord({ ...boots, id: 900001, name: "Made-up Blade" });
+    await run({ nameBudget: 1000 });
+    expect(askedItems().filter((id) => id === 900001)).toHaveLength(1);
+    const row = await pg.db.execute(sql`
+      SELECT item_class_id, item_class, item_subclass_id, item_subclass, inventory_type, item_level, required_level,
+             expires_at <= fetched_at + interval '30 days' AS within
+        FROM auctions.live_api_item_details WHERE item_id = 900001`);
+    expect(row.rows).toEqual([
+      { item_class_id: 4, item_class: "Armor", item_subclass_id: 1, item_subclass: "Cloth", inventory_type: "FEET", item_level: 41, required_level: 36, within: true },
+    ]);
+    expect(await findItemDetails(pg.db, 900001)).toMatchObject({ status: "found", details: { name: "Made-up Blade", slot: "Feet", stats: ["+7 Agility"] } });
+    expect(await findItemDetails(pg.db, 900002)).toEqual({ status: "no_record" });
+    expect(await findItemDetails(pg.db, 999999)).toEqual({ status: "not_yet" });
+    expect(await count("items")).toBe(0);
+
+    // Past its expiry the row is not read, and the purge deletes it.
+    await pg.db.execute(sql`UPDATE auctions.api_item_names SET expires_at = fetched_at + interval '1 microsecond'`);
+    expect((await getItemDetails(pg.db, [900001])).size).toBe(0);
+    await purgeExpiredApiData(pg.db);
+    expect(await count("api_item_names")).toBe(0);
+  });
+
+  it("are fetched first for the items a section wants, then for what their recipes make and take", async () => {
+    await run({ nameBudget: 5 }, { wantedItems: [901500, 901000] });
+    // 901500 has no record. What is left of the budget goes to the most-listed item.
+    expect(askedItems()).toEqual([901500, 901000, 901001, 901002, 900001]);
+    expect(events.find((e) => e.event === "feed.names")?.fields).toEqual({ asked: 5, found: 4, failed: 0 });
+
+    state.requests = [];
+    await run({ nameBudget: 5 }, { wantedItems: [901500, 901000] });
+    expect(askedItems().every((id) => id < 901000)).toBe(true);
+  });
+
+  it("are looked up even when the auction data is refused", async () => {
+    state.auctions = makeAuctions(10);
+    const { ok } = await run({ nameBudget: 5 }, { wantedItems: [901000] });
+    expect(ok).toBe(false);
+    expect(askedItems()).toEqual([901000, 901001, 901002]);
+  });
+
+  it("are fetched soon for a name stored without them, and again when the shape changes", async () => {
+    await run({ nameBudget: 1000 });
+    // As v0.3.0 stored it: a live name, no details.
+    await pg.db.execute(sql`
+      UPDATE auctions.api_item_names SET details = NULL, details_version = NULL WHERE item_id = 900001`);
+    await pg.db.execute(sql`UPDATE auctions.api_item_names SET details_version = 30000 WHERE item_id = 900500`);
+    expect(await findItemDetails(pg.db, 900001)).toEqual({ status: "not_yet" });
+    state.requests = [];
+    await run({ nameBudget: 1000 });
+    expect(askedItems().sort()).toEqual([900001, 900500]);
+    expect((await getItemDetails(pg.db, [900001, 900500])).size).toBe(2);
+  });
+
+  it("wait for the next run when one lookup fails, and stop when Blizzard keeps failing or refuses", async () => {
+    // One wanted item and one that is wanted and listed fail. Each is asked for once, and both count towards the budget.
+    state.itemErrors = { 901000: 500, 900001: 500 };
+    await run({ nameBudget: 5 }, { wantedItems: [901000, 900001, 901001] });
+    expect(askedItems()).toEqual([901000, 900001, 901001, 900002, 900003]);
+    expect(events.find((e) => e.event === "feed.names")?.fields).toEqual({ asked: 3, found: 1, failed: 2 });
+    expect(await findItemDetails(pg.db, 901000)).toEqual({ status: "not_yet" });
+
+    // The next run asks again.
+    state.requests = [];
+    state.itemErrors = {};
+    await run({ nameBudget: 2 }, { wantedItems: [901000, 900001, 901001] });
+    expect(askedItems()).toEqual([901000, 900001]);
+
+    await pg.db.execute(sql`TRUNCATE auctions.api_item_names`);
+    state.requests = [];
+    state.itemErrors = { 901001: 429 };
+    await run({ nameBudget: 1000 }, { wantedItems: [901000, 901001, 901002] });
+    expect(askedItems()).toEqual([901000, 901001]);
+    // What was looked up before the stop is kept.
+    expect(await count("api_item_names")).toBe(1);
+
+    state.requests = [];
+    state.itemErrors = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [900001 + i, 503]));
+    await run({ nameBudget: 1000 });
+    expect(askedItems()).toHaveLength(5);
+  });
+
+  it("stop in time for the job's deadline and keep what they have", async () => {
+    const start = Date.now();
+    // The clock reaches the end of the window after the second lookup.
+    const now = () => new Date(start + (askedItems().length >= 2 ? LOOKUP_WINDOW_MS : 0));
+    await run({ nameBudget: 1000 }, { wantedItems: [901001, 901002, 901000], now });
+    expect(askedItems()).toEqual([901001, 901002]);
+    expect(await count("api_item_names")).toBe(2);
+    expect(events.find((e) => e.event === "feed.names")?.fields).toMatchObject({ asked: 2, stoppedBy: "time" });
   });
 });
 

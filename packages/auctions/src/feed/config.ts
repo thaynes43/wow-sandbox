@@ -84,9 +84,9 @@ export interface FeedConfig {
   minRatio: number;
   /** ...unless the previous snapshot's data is at least this many hours older than the new data (ADR-003). */
   ratioGraceHours: number;
-  /** Item names to look up per run. */
+  /** Items to look up per run, name and details in one call each. */
   nameBudget: number;
-  /** Pause between item name lookups, in milliseconds. */
+  /** Pause between item lookups, in milliseconds. */
   namePauseMs: number;
 }
 
@@ -107,7 +107,7 @@ export function readFeedConfig(env: Record<string, string | undefined> = process
     minListings: positiveInt(env, "FEED_MIN_LISTINGS", 1000, 10_000_000),
     minRatio: ratio(env, "FEED_MIN_RATIO", 0.5),
     ratioGraceHours,
-    nameBudget: positiveInt(env, "FEED_NAME_BUDGET", 400, 5000),
-    namePauseMs: positiveInt(env, "FEED_NAME_PAUSE_MS", 250, 60_000),
+    nameBudget: positiveInt(env, "FEED_NAME_BUDGET", 2500, 10_000),
+    namePauseMs: positiveInt(env, "FEED_NAME_PAUSE_MS", 50, 60_000),
   };
 }

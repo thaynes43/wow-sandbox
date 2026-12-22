@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useId, useMemo, useOptimistic, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { CRATES, MATERIALS, PLAN_LIMITS, PROFESSIONS, REWARDS, searchRewards, type Faction, type Reward } from "@wow/favor/data";
 import { ItemName } from "../../auctions/_components/item-name";
+import { ItemTip, tip, TipButton } from "../../auctions/_components/item-tip";
 import { choiceQuery, type Choice, type Entry } from "../_lib/choice";
 import { Unconfirmed } from "./unconfirmed";
 
@@ -25,6 +26,10 @@ const DETAILS: Partial<Record<Reward["kind"], string>> = { title: "Title", tabar
 /** "Plans: Guard's Boots" reads as "Guard's Boots" where the profession is already clear. */
 const shortName = (name: string) => name.replace(/^(Recipe|Plans|Formula|Schematic|Pattern): /, "");
 const nameFor = (reward: Reward, faction: Faction) => (faction === "horde" && reward.hordeName) || reward.name;
+const idFor = (reward: Reward, faction: Faction) => (faction === "horde" && reward.hordeItemId) || reward.itemId;
+
+/** What each reward does in one line, by item id; null when Blizzard has no record of it. */
+type RewardLines = Readonly<Record<number, string | null>>;
 const byId = new Map(REWARDS.map((r) => [r.itemId, r]));
 const supplies = new Map([...CRATES, ...MATERIALS].map((i) => [i.itemId, i]));
 
@@ -38,11 +43,13 @@ export function Chooser({
   choice: saved,
   market,
   faction,
+  lines,
   children,
 }: {
   choice: Choice;
   market: string | undefined;
   faction: Faction;
+  lines: RewardLines;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -92,7 +99,7 @@ export function Chooser({
           </h2>
           {open ? (
             <div id="reward-list" className="border-t border-line">
-              <RewardList choice={choice} faction={faction} onPick={(rewards) => change({ rewards })} />
+              <RewardList choice={choice} faction={faction} lines={lines} onPick={(rewards) => change({ rewards })} />
             </div>
           ) : null}
           {chosen.length > 0 ? (
@@ -102,8 +109,10 @@ export function Chooser({
               </h3>
               <ul className="divide-y divide-line" aria-labelledby="chosen">
                 {chosen.map(({ reward, quantity }) => (
-                <li key={reward.itemId} className="flex items-center gap-3 px-4 py-2 text-sm">
-                  <ItemName name={shortName(nameFor(reward, faction))} quality={reward.quality} className="min-w-0 flex-1 font-medium" />
+                <li key={reward.itemId} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-4 py-2 text-sm">
+                  <span>
+                    <ItemTip id={idFor(reward, faction)} name={shortName(nameFor(reward, faction))} quality={reward.quality} className="font-medium" />
+                  </span>
                   <span className="flex items-center" role="group" aria-label={`Quantity of ${nameFor(reward, faction)}`}>
                     <Step label="One less" onClick={() => change({ rewards: withQuantity(choice.rewards, reward.itemId, quantity - 1) })}>
                       −
@@ -114,6 +123,7 @@ export function Chooser({
                     </Step>
                   </span>
                   <span className="num w-20 text-right text-fg-2">{(reward.favor * quantity).toLocaleString("en-US")} favor</span>
+                  <WhatItDoes line={lines[idFor(reward, faction)]} className="col-span-3" />
                 </li>
               ))}
               </ul>
@@ -150,11 +160,27 @@ function Step({ label, disabled, onClick, children }: { label: string; disabled?
   );
 }
 
-function RewardList({ choice, faction, onPick }: { choice: Choice; faction: Faction; onPick: (rewards: Entry[]) => void }) {
+/** Blizzard's words, cut to two lines; the card has them all. */
+function WhatItDoes({ line, className }: { line: string | null | undefined; className: string }) {
+  if (line === undefined) return null;
+  return <span className={`line-clamp-2 text-xs ${line ? "text-fg-2" : "text-fg-3"} ${className}`}>{line ?? "Blizzard has no record of this item."}</span>;
+}
+
+function RewardList({
+  choice,
+  faction,
+  lines,
+  onPick,
+}: {
+  choice: Choice;
+  faction: Faction;
+  lines: RewardLines;
+  onPick: (rewards: Entry[]) => void;
+}) {
   const searchId = useId();
   const [group, setGroup] = useState<Group>("all");
   const [query, setQuery] = useState("");
-  const shown = useMemo(() => searchRewards({ profession: group === "all" ? undefined : group, query }), [group, query]);
+  const shown = useMemo(() => searchRewards({ profession: group === "all" ? undefined : group, query, lines }), [group, query, lines]);
   const picked = new Set(choice.rewards.map((r) => r.itemId));
 
   return (
@@ -194,8 +220,8 @@ function RewardList({ choice, faction, onPick }: { choice: Choice; faction: Fact
       ) : (
         <ul className="max-h-96 divide-y divide-line overflow-y-auto overscroll-contain border-t border-line" tabIndex={0} aria-label="Rewards">
           {shown.map((reward) => (
-            <li key={reward.itemId}>
-              <label className="flex cursor-pointer items-start gap-3 px-4 py-2.5 text-sm hover:bg-surface-2 has-[:checked]:bg-surface-2">
+            <li key={reward.itemId} className="relative">
+              <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 px-4 py-2.5 text-sm hover:bg-surface-2 has-[:checked]:bg-surface-2">
                 <input
                   type="checkbox"
                   name="r"
@@ -203,31 +229,34 @@ function RewardList({ choice, faction, onPick }: { choice: Choice; faction: Fact
                   checked={picked.has(reward.itemId)}
                   onChange={(e) => onPick(withQuantity(choice.rewards, reward.itemId, e.target.checked ? 1 : 0))}
                   className="mt-0.5 size-4 shrink-0 accent-(--button)"
+                  {...tip(idFor(reward, faction))}
                 />
-                <span className="min-w-0 flex-1">
-                  <ItemName name={shortName(nameFor(reward, faction))} quality={reward.quality} className="font-medium" />
-                  <span className="block text-xs text-fg-3">
-                    {[
-                      group === "all" && reward.kind === "recipe" ? reward.profession : DETAILS[reward.kind],
-                      reward.skill ? `skill ${reward.skill}` : null,
-                      reward.standing,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    {reward.status === "unconfirmed" ? (
-                      <>
-                        {" "}
-                        <Unconfirmed title={reward.note} />
-                      </>
-                    ) : null}
-                  </span>
-                  {reward.note && reward.status === "confirmed" ? <span className="block text-xs text-fg-3">{reward.note}</span> : null}
+                <span>
+                  <ItemName name={shortName(nameFor(reward, faction))} quality={reward.quality} tip={idFor(reward, faction)} className="font-medium" />
                 </span>
-                <span className="num shrink-0 text-right text-fg-2">
+                <span className="num text-right text-fg-2 any-pointer-coarse:mr-7">
                   {reward.favor.toLocaleString("en-US")} favor
-                  {reward.copper ? <span className="block text-xs text-fg-3">+ {reward.copper / 10_000}g</span> : null}
+                  {reward.copper ? <span className="text-xs text-fg-3"> + {reward.copper / 10_000}g</span> : null}
+                </span>
+                <WhatItDoes line={lines[idFor(reward, faction)]} className="col-span-2 col-start-2" />
+                <span className="col-span-2 col-start-2 text-xs text-fg-3">
+                  {[
+                    group === "all" && reward.kind === "recipe" ? reward.profession : DETAILS[reward.kind],
+                    reward.skill ? `skill ${reward.skill}` : null,
+                    reward.standing,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  {reward.status === "unconfirmed" ? (
+                    <>
+                      {" "}
+                      <Unconfirmed title={reward.note} />
+                    </>
+                  ) : null}
+                  {reward.note && reward.status === "confirmed" ? <span className="block">{reward.note}</span> : null}
                 </span>
               </label>
+              <TipButton id={idFor(reward, faction)} name={nameFor(reward, faction)} className="absolute right-2 top-1" />
             </li>
           ))}
         </ul>
@@ -288,6 +317,7 @@ function Options({ choice, onChange }: { choice: Choice; onChange: (next: Partia
                   type="button"
                   onClick={() => onChange({ owned: withQuantity(choice.owned, o.itemId, 0) })}
                   aria-label={`Remove ${o.quantity} ${o.item.name}`}
+                  {...tip(o.itemId)}
                   className="flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-sm hover:bg-surface-2"
                 >
                   <span className="num">{o.quantity.toLocaleString("en-US")}</span> {o.item.name}

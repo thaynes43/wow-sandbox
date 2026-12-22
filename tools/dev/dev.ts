@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { seedSampleData } from "@wow/auctions";
 import { startTestPostgres } from "@wow/db/testing";
 import { defaultPersonas, startFakeOidc } from "@wow/fake-oidc";
+import { storeMadeUpDetails } from "./item-details.js";
 
 // `pnpm dev`: the whole site on this machine with nothing real in it. A
 // throwaway Postgres with the made-up seed data, the stand-in Authentik
@@ -23,7 +24,8 @@ const CLIENT = { clientId: "wowforever-dev", clientSecret: randomBytes(16).toStr
 
 const pg = await startTestPostgres();
 const seeded = await seedSampleData(pg.db);
-console.log(`[dev] postgres ready, sample data: ${seeded.scans} scans`);
+const details = await storeMadeUpDetails(pg.db);
+console.log(`[dev] postgres ready, sample data: ${seeded.scans} scans, made-up details for ${details} items`);
 
 const idp = await startFakeOidc({
   port: Number(process.env.FAKE_OIDC_PORT ?? 9400),

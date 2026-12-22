@@ -17,7 +17,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @wow/web build
 RUN pnpm --filter @wow/db deploy --prod /out/migrate \
- && pnpm --filter @wow/auctions deploy --prod /out/auctions \
+ && pnpm --filter @wow/jobs deploy --prod /out/jobs \
  && pnpm --filter @wow/mcp deploy --prod /out/mcp \
  && find /out -name '*.test.ts' -delete
 
@@ -31,8 +31,8 @@ COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
 # migrate: @wow/db with its SQL migrations.
 COPY --from=build /out/migrate ./migrate
-# seed, purge and feed: @wow/auctions.
-COPY --from=build /out/auctions ./auctions
+# seed, purge and feed: @wow/jobs, at the path the deployment's jobs already use.
+COPY --from=build /out/jobs ./auctions
 # mcp: the MCP server.
 COPY --from=build /out/mcp ./mcp
 USER node

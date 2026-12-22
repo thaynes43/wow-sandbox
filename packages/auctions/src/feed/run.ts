@@ -2,8 +2,17 @@ import type { Database } from "@wow/db";
 import { purgeExpiredApiData } from "../queries.js";
 import { BlizzardError, dynamicNamespace, type BlizzardClient, type JsonResult } from "./blizzard.js";
 import type { FeedConfig, FeedMarket } from "./config.js";
-import { lookUpNames } from "./names.js";
-import { ensureMarket, idsNeedingNames, previousSnapshot, storeNames, thinSnapshots, writeSnapshot, type PreviousSnapshot } from "./store.js";
+import { lookUpItems } from "./items.js";
+import {
+  ensureMarket,
+  listedNeedingLookup,
+  previousSnapshot,
+  storeItems,
+  thinSnapshots,
+  wantedNeedingLookup,
+  writeSnapshot,
+  type PreviousSnapshot,
+} from "./store.js";
 import { Summarizer, type Summary } from "./summarize.js";
 
 // One feed run (ADR-003). For each configured market:
@@ -15,7 +24,9 @@ import { Summarizer, type Summary } from "./summarize.js";
 //      the last snapshot. Any failure writes nothing, so the last good data
 //      stays in place, and the run exits non-zero.
 //   3. Summarise per item variant and write one snapshot in one transaction.
-//   4. Thin old snapshots, purge expired API data, and look up a few names.
+//   4. Thin old snapshots.
+// Then, once per run: look up item names and details, the items the site's
+// sections ask for before the listed ones, and purge expired API data.
 
 export type Log = (event: string, fields?: Record<string, unknown>) => void;
 
@@ -38,8 +49,13 @@ export interface RunOptions {
   client: BlizzardClient;
   config: Pick<FeedConfig, "markets" | "minListings" | "minRatio" | "ratioGraceHours" | "nameBudget" | "namePauseMs">;
   log: Log;
+  /** Items to know about whether listed or not, most important first. The caller names them; the feed does not know why. */
+  wantedItems?: readonly number[];
   now?: () => Date;
 }
+
+/** Item lookups stop this long after the run began, well inside the job's 15 minutes. */
+export const LOOKUP_WINDOW_MS = 10 * 60 * 1000;
 
 const mib = () => Math.round(process.memoryUsage().rss / 1048576);
 
@@ -254,23 +270,58 @@ async function fetchAndWrite(opts: RunOptions, market: FeedMarket, marketId: num
 }
 
 /**
+ * Looks up item names and details within the run's budget: first the items the
+ * caller wants, then what their recipes make and take, then what is listed.
+ */
+async function lookUpWithinBudget(opts: RunOptions, snapshotIds: readonly number[], startedAt: Date): Promise<void> {
+  const { db, client, config, log, wantedItems = [] } = opts;
+  const now = opts.now ?? (() => new Date());
+  const passes = [
+    (limit: number) => wantedNeedingLookup(db, wantedItems, limit),
+    // Again: the recipes stored by the first pass now say what they make and take.
+    (limit: number) => wantedNeedingLookup(db, wantedItems, limit),
+    (limit: number) => listedNeedingLookup(db, snapshotIds, limit),
+  ];
+  const total = { asked: 0, found: 0 };
+  // A failed lookup stores nothing, so a later pass would offer the item again. It waits for the next run.
+  const failed = new Set<number>();
+  let stoppedBy: string | null = null;
+  for (const pass of passes) {
+    const left = config.nameBudget - total.asked - failed.size;
+    if (left <= 0) break;
+    const ids = (await pass(left + failed.size)).filter((id) => !failed.has(id)).slice(0, left);
+    // Items are the same in every market of a region, and their names are always asked for in English.
+    const result = await lookUpItems(client, config.markets[0]!.region, ids, {
+      pauseMs: config.namePauseMs,
+      until: new Date(startedAt.getTime() + LOOKUP_WINDOW_MS),
+      now,
+      store: (items) => storeItems(db, items),
+    });
+    total.asked += result.asked;
+    total.found += result.found;
+    for (const id of result.failed) failed.add(id);
+    if ((stoppedBy = result.stoppedBy)) break;
+  }
+  if (total.asked + failed.size > 0 || stoppedBy) log("feed.names", { ...total, failed: failed.size, ...(stoppedBy ? { stoppedBy } : {}) });
+}
+
+/**
  * Runs every configured market. Resolves ok=true only if every market
- * succeeded. One market's failure, at any step, does not stop the others or
- * the purge.
+ * succeeded. One market's failure, at any step, does not stop the others, the
+ * item lookups or the purge.
  */
 export async function runFeed(opts: RunOptions): Promise<{ ok: boolean; outcomes: MarketOutcome[] }> {
-  const { db, client, config, log } = opts;
+  const { db, config, log } = opts;
+  const startedAt = (opts.now ?? (() => new Date()))();
   const outcomes: MarketOutcome[] = [];
   let ok = true;
-  let namesLeft = config.nameBudget;
   const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
   for (const market of config.markets) {
-    let outcome: MarketOutcome;
     let marketId: number;
     try {
       marketId = await ensureMarket(db, market);
-      outcome = await fetchAndWrite(opts, market, marketId);
+      outcomes.push(await fetchAndWrite(opts, market, marketId));
     } catch (error) {
       const kind = error instanceof FeedRejected ? "rejected" : error instanceof BlizzardError ? "blizzard" : "error";
       log("feed.failed", { market: market.slug, house: market.houseId, kind, error: describe(error), keptPrevious: true });
@@ -278,31 +329,20 @@ export async function runFeed(opts: RunOptions): Promise<{ ok: boolean; outcomes
       ok = false;
       continue;
     }
-    outcomes.push(outcome);
-
     try {
       const thinned = await thinSnapshots(db, marketId);
       if (thinned > 0) log("feed.thinned", { market: market.slug, snapshots: thinned });
-
-      // Names: the ids this snapshot lists, a few hundred per run.
-      if (outcome.snapshotId !== undefined && namesLeft > 0) {
-        const ids = await idsNeedingNames(db, outcome.snapshotId, namesLeft);
-        if (ids.length > 0) {
-          const lookup = await lookUpNames(client, market.region, ids, config.namePauseMs);
-          await storeNames(db, lookup.names);
-          namesLeft -= lookup.names.length;
-          log("feed.names", {
-            market: market.slug,
-            asked: lookup.names.length,
-            found: lookup.names.filter((n) => n.found).length,
-            ...(lookup.stoppedBy ? { stoppedBy: lookup.stoppedBy } : {}),
-          });
-        }
-      }
     } catch (error) {
       log("feed.upkeep_failed", { market: market.slug, error: describe(error) });
       ok = false;
     }
+  }
+
+  try {
+    await lookUpWithinBudget(opts, outcomes.flatMap((o) => o.snapshotId ?? []), startedAt);
+  } catch (error) {
+    log("feed.upkeep_failed", { error: describe(error) });
+    ok = false;
   }
 
   try {

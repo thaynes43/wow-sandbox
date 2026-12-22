@@ -1,18 +1,20 @@
 import * as z from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Database } from "@wow/db";
-import { DEFAULT_MARKET_SLUG, findMarket } from "@wow/auctions";
+import { DEFAULT_MARKET_SLUG, detailsResult, findMarket, type MaybeDetails } from "@wow/auctions";
 import {
   CAMPS,
   CRATES,
   findReward,
   findSupplyItem,
   FIRST_CRATES,
+  getRewardDetails,
   LIMITS,
   PLAN_LIMITS,
   planForMarket,
   PROFESSIONS,
   rewardFor,
+  rewardLines,
   searchRewards,
   SIMPLE_RULE,
   SOURCES,
@@ -42,6 +44,18 @@ const levelArg = z
 /** Sources once, by id, so each record only carries ids. */
 function sourcesOf(ids: SourceId[]) {
   return Object.fromEntries([...new Set(ids)].map((id) => [id, SOURCES[id]]));
+}
+
+/** What a recipe makes and takes. Its whole card is in auctions_get_item_price; a list of 100 needs less. */
+function recipeView(details: MaybeDetails) {
+  const recipe = details?.recipe;
+  if (!recipe) return null;
+  return {
+    itemId: recipe.item.id,
+    name: recipe.item.name,
+    ...(recipe.item.needs ? { needs: recipe.item.needs } : {}),
+    materials: recipe.materials.map((m) => ({ itemId: m.id, name: m.name, quantity: m.quantity })),
+  };
 }
 
 function planView(plan: PlanView) {
@@ -97,10 +111,10 @@ export function registerFavorTools(server: McpServer, db: Database): void {
     {
       title: "List Merchant's Favor rewards",
       description:
-        "What Merchant's Favor buys: recipes per profession, titles, a tabard, a toy, a pet and a mount, with favor cost, skill, standing and vendor. Facts from a checked file with sources; status says whether two independent sources agree.",
+        "What Merchant's Favor buys: recipes per profession, titles, a tabard, a toy, a pet and a mount, with favor cost, skill, standing and vendor. `does` says in one line what a reward does, for a recipe what the item it makes does; `makes` names that item and its materials. Those two are Blizzard's data; auctions_get_item_price has an item's whole tooltip. The rest are facts from a checked file with sources; status says whether two independent sources agree.",
       inputSchema: {
         profession: z.enum([...PROFESSIONS, "none"]).optional().describe('A profession, or "none" for rewards that need no profession.'),
-        query: z.string().max(64).optional().describe("Words in the reward's name."),
+        query: z.string().max(64).optional().describe('Words in the reward\'s name or in what it does, e.g. "agility".'),
         faction: z.enum(["alliance", "horde"]).optional().describe("Whose vendors to name; default alliance."),
         limit: z
           .number()
@@ -113,7 +127,9 @@ export function registerFavorTools(server: McpServer, db: Database): void {
       annotations: READ_ONLY,
     },
     async ({ profession, query, faction = "alliance", limit = FAVOR_TOOL_LIMITS.rewardsDefault }) => {
-      const found = searchRewards({ profession, query });
+      const details = await getRewardDetails(db);
+      const lines = rewardLines(details);
+      const found = searchRewards({ profession, query, lines });
       const shown = found.slice(0, Math.min(limit, FAVOR_TOOL_LIMITS.rewardsMax));
       mcpLog("tool", { name: "favor_list_rewards", results: shown.length });
       return ok({
@@ -127,6 +143,9 @@ export function registerFavorTools(server: McpServer, db: Database): void {
             itemId,
             name,
             kind: r.kind,
+            does: lines[itemId] ?? null,
+            makes: recipeView(details.get(itemId)),
+            blizzardRecord: detailsResult(details.get(itemId)).status,
             favor: r.favor,
             alsoCosts: r.copper ? money(r.copper) : null,
             profession: r.profession,

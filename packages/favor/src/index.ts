@@ -3,4 +3,5 @@
 
 export * from "./data/index.js";
 export * from "./plan.js";
+export * from "./items.js";
 export { planForMarket } from "./prices.js";

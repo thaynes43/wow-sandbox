@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@wow/db";
 import {
+  findItemDetails,
   getBlizzardItemHistory,
   getBlizzardItemPrices,
   getItemHistory,
@@ -13,6 +14,7 @@ import {
 import { formatCount, formatDateTime } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
 import { BlizzardSource, ScanAge, SampleBadge } from "../../_components/badges";
+import { ItemCard } from "../../_components/item-card";
 import { ItemName } from "../../_components/item-name";
 import { MarketSwitcher } from "../../_components/market-switcher";
 import { Money } from "../../_components/money";
@@ -69,6 +71,7 @@ export default async function ItemPage({ params, searchParams }: { params: Param
   const blizzardDays = BLIZZARD_RANGES.find((r) => r.days === Number(param(search.bd)))?.days ?? 7;
   const scanDays = SCAN_RANGES.find((r) => r.days === Number(param(search.d)))?.days ?? 30;
 
+  const details = await findItemDetails(db, item.id);
   const [blizzard, blizzardHistory, prices, scanHistory] = market
     ? await Promise.all([
         getBlizzardItemPrices(db, { itemId: item.id, marketId: market.id }),
@@ -147,6 +150,10 @@ export default async function ItemPage({ params, searchParams }: { params: Param
           </ul>
         </nav>
       ) : null}
+
+      <section aria-label="What it does" className={details.status === "found" ? "item-card w-fit min-w-56 max-w-sm p-3 text-sm" : "text-sm"}>
+        <ItemCard id={item.id} result={details} bonus={variant !== null && variant.suffixId !== 0} />
+      </section>
 
       <section aria-labelledby="blizzard-price" className="rounded-lg border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
