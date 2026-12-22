@@ -1,12 +1,10 @@
 import * as z from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Database } from "@wow/db";
 import {
   BLIZZARD_LIMITS,
   DEFAULT_MARKET_SLUG,
   findMarket,
-  formatMoney,
   getBlizzardItemHistory,
   getBlizzardItemPrices,
   getItem,
@@ -19,6 +17,7 @@ import {
   type MarketSummary,
 } from "@wow/auctions";
 import { mcpLog } from "../log.js";
+import { fail, hoursSince, money, ok, READ_ONLY } from "./shared.js";
 
 // The auction house tool family. Every name starts with `auctions_` so other
 // tool families can sit beside it on the one /mcp server. All read-only; every
@@ -40,8 +39,6 @@ const PRICE_NOTE =
 
 const BLIZZARD = "Blizzard";
 
-const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
-
 const marketArg = z
   .string()
   .regex(/^[a-z0-9-]{1,64}$/)
@@ -49,22 +46,6 @@ const marketArg = z
   .describe(`Market slug from auctions_list_markets, e.g. "${DEFAULT_MARKET_SLUG}". Defaults to ${DEFAULT_MARKET_SLUG}.`);
 
 const itemIdArg = z.number().int().positive().max(2_147_483_647).describe("The game's item id.");
-
-function ok(body: unknown): CallToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(body) }] };
-}
-
-function fail(message: string): CallToolResult {
-  return { isError: true, content: [{ type: "text", text: message }] };
-}
-
-function hoursSince(date: Date | null): number | null {
-  return date ? Math.round(((Date.now() - date.getTime()) / 3_600_000) * 10) / 10 : null;
-}
-
-function money(copper: number | null): { copper: number; text: string } | null {
-  return copper === null ? null : { copper, text: formatMoney(copper) };
-}
 
 function marketView(market: MarketSummary) {
   return {

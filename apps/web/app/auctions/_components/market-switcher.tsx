@@ -5,7 +5,7 @@ import { useId } from "react";
 
 export const MARKET_COOKIE = "wf_market";
 
-// Picks the market for every auction page. The choice rides in ?m= and is
+// Picks the market for every page that shows prices. The choice rides in ?m= and is
 // remembered in a cookie for the next visit. Without script, the Go button
 // submits the same choice.
 export function MarketSwitcher({ markets, current }: { markets: { slug: string; label: string }[]; current: string }) {
@@ -15,7 +15,9 @@ export function MarketSwitcher({ markets, current }: { markets: { slug: string; 
   const searchParams = useSearchParams();
 
   function choose(slug: string) {
-    document.cookie = `${MARKET_COOKIE}=${encodeURIComponent(slug)}; Path=/auctions; Max-Age=31536000; SameSite=Lax`;
+    document.cookie = `${MARKET_COOKIE}=${encodeURIComponent(slug)}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    // Older visits left one for /auctions only, which would win there.
+    document.cookie = `${MARKET_COOKIE}=; Path=/auctions; Max-Age=0; SameSite=Lax`;
     const params = new URLSearchParams(searchParams.toString());
     params.set("m", slug);
     router.push(`${pathname}?${params.toString()}`);

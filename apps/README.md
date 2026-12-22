@@ -12,6 +12,7 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/` | The site's tools, from `app/sections.ts` |
 | `/auctions` | Item search and the market's latest scan |
 | `/auctions/items/<id>` | An item's latest price per variant, scan age, history chart and scans |
+| `/favor` | Pick Merchant's Favor rewards, get what to buy, fill and hand in ([ADR-004](../docs/adr/004-merchants-favor-planner.md)). The choice is in the URL |
 | `/api/auth/*` | Better Auth (the Authentik callback is `/api/auth/callback/authentik`) |
 | `/oauth/*`, `/.well-known/*` | The authorization server MCP clients sign in through |
 | `/api/health` | Liveness |
@@ -28,5 +29,8 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | `auctions_search_items` | Items by name or id with the latest lowest buyout, at most 25 |
 | `auctions_get_item_price` | An item's latest scan result per variant in one market |
 | `auctions_get_item_history` | Per-scan history of one variant, at most 200 points and 365 days |
+| `favor_list_rewards` | What Merchant's Favor buys, with cost, needs and sources, at most 100 |
+| `favor_list_crates` | The Waylaid Crates, what fills them and what they give |
+| `favor_plan` | The same plan as the page: what to buy, fill and hand in for chosen rewards |
 
 All prices are asking prices in copper, not sales. Results built on seed data say `sampleData: true`.

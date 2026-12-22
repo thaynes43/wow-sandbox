@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, users } from "@wow/db";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
-import { seedSampleData } from "@wow/auctions";
+import { markets, seedSampleData } from "@wow/auctions";
 import { revokeUserAccess } from "@wow/auth";
 import {
   createAuthorizationTransaction,
@@ -15,6 +15,7 @@ import {
 import { createHash, randomBytes } from "node:crypto";
 import { buildApp } from "./app.js";
 import { AUCTION_TOOL_LIMITS } from "./tools/auctions.js";
+import { FAVOR_TOOL_LIMITS } from "./tools/favor.js";
 
 // The MCP server over HTTP against a seeded Postgres, with tokens minted by the
 // real authorization server functions.
@@ -139,7 +140,7 @@ describe("tools", () => {
     token = await mintToken();
   });
 
-  it("initializes and lists four read-only auctions_ tools", async () => {
+  it("initializes and lists its read-only tools, each named after its section", async () => {
     const init = await rpc(token, "initialize", {
       protocolVersion: "2025-06-18",
       capabilities: {},
@@ -157,6 +158,9 @@ describe("tools", () => {
       "auctions_get_item_price",
       "auctions_list_markets",
       "auctions_search_items",
+      "favor_list_crates",
+      "favor_list_rewards",
+      "favor_plan",
     ]);
     expect(tools.every((t) => t.annotations?.readOnlyHint === true)).toBe(true);
   });
@@ -263,5 +267,88 @@ describe("tools", () => {
     expect(market.text).toMatch(/auctions_list_markets/);
     const item = await callTool(token, "auctions_get_item_price", { itemId: 424242 });
     expect(item.isError).toBe(true);
+  });
+});
+
+describe("favor tools", () => {
+  let token: string;
+  beforeAll(async () => {
+    token = await mintToken();
+  });
+
+  it("lists rewards by profession with their sources, within the cap", async () => {
+    const { data } = await callTool(token, "favor_list_rewards", { profession: "Cooking", faction: "horde" });
+    const rewards = data!.rewards as { name: string; favor: number; vendor: string; status: string; sources: string[] }[];
+    expect(rewards).toHaveLength(6);
+    expect(rewards.every((r) => r.vendor === "Aza'bek" && r.favor > 0 && r.sources.length > 0)).toBe(true);
+    const sources = data!.sources as Record<string, { url: string }>;
+    expect(rewards.flatMap((r) => r.sources).every((id) => sources[id]!.url.startsWith("https://"))).toBe(true);
+
+    const all = await callTool(token, "favor_list_rewards", { limit: FAVOR_TOOL_LIMITS.rewardsMax });
+    expect((all.data!.rewards as unknown[]).length).toBe(FAVOR_TOOL_LIMITS.rewardsMax);
+    expect(all.data).toMatchObject({ truncated: true, matches: 327 });
+    const tooMany = await callTool(token, "favor_list_rewards", { limit: 1000 });
+    expect(tooMany.isError || tooMany.error).toBeTruthy();
+  });
+
+  it("lists the crates a level can open and where to hand them in", async () => {
+    expect((await callTool(token, "favor_list_crates")).data!.crates).toHaveLength(30);
+    const { data } = await callTool(token, "favor_list_crates", { level: 19 });
+    const crates = data!.crates as { minLevel: number; fillWithOneOf: { name: string; quantity: number }[] }[];
+    expect(crates).toHaveLength(14);
+    expect(crates.every((c) => c.minLevel <= 19 && c.fillWithOneOf.length >= 2)).toBe(true);
+    expect((data!.handIn as { alliance: { npc: string } }).alliance.npc).toBe("Marcy Baker");
+  });
+
+  it("plans with the market's prices and says when they are made up", async () => {
+    const { data } = await callTool(token, "favor_plan", { rewards: [{ itemId: 251366 }] });
+    expect(data).toMatchObject({
+      market: "us-normal-alliance",
+      status: "ready",
+      favorNeeded: 30,
+      priceSources: ["seed"],
+      sampleData: true,
+      handInTo: { npc: "Marcy Baker" },
+    });
+    const plan = data!.plan as { cost: { copper: number }; buy: { cost: { copper: number }; quantity: number }[]; oldestPriceAgeHours: number };
+    expect(plan.buy.length).toBeGreaterThanOrEqual(2);
+    expect(plan.buy.reduce((sum, b) => sum + b.cost.copper, 0)).toBe(plan.cost.copper);
+    expect(plan.cost.copper).toBeGreaterThan(0);
+    expect(plan.oldestPriceAgeHours).toBeGreaterThan(0);
+  });
+
+  it("says so when a market has no prices", async () => {
+    await pg.db.insert(markets).values({ region: "us", ruleset: "hardcore", faction: "alliance" });
+    const { data } = await callTool(token, "favor_plan", { favor: 30, market: "us-hardcore-alliance" });
+    expect(data).toMatchObject({ status: "no_prices", plan: null, priceSources: [], favorReachable: 0 });
+  });
+
+  it("plans with what the player owns", async () => {
+    const { data } = await callTool(token, "favor_plan", {
+      rewards: [{ itemId: 251366 }],
+      owned: [
+        { itemId: 248703, quantity: 3 },
+        { itemId: 2841, quantity: 30 },
+      ],
+    });
+    expect(data!.status).toBe("ready");
+    expect(data!.plan).toMatchObject({
+      cost: { copper: 0 },
+      buy: [],
+      fill: [{ name: "Waylaid Crate: Apprentice Ingots", crates: 3, with: [{ name: "Bronze Bar", quantity: 30 }] }],
+      favorFromCrates: 30,
+      favorLeftAfterwards: 0,
+    });
+  });
+
+  it("accepts a large amount when most of it is held, and says when too much is left", async () => {
+    expect((await callTool(token, "favor_plan", { favor: 25_000, held: 25_000 })).data!.status).toBe("covered");
+    expect((await callTool(token, "favor_plan", { favor: 25_000 })).data!.status).toBe("too_much");
+  });
+
+  it("explains unknown rewards, materials and markets", async () => {
+    expect((await callTool(token, "favor_plan", { rewards: [{ itemId: 1 }] })).text).toMatch(/favor_list_rewards/);
+    expect((await callTool(token, "favor_plan", { favor: 10, owned: [{ itemId: 1, quantity: 1 }] })).text).toMatch(/favor_list_crates/);
+    expect((await callTool(token, "favor_plan", { favor: 10, market: "eu-pvp-horde" })).text).toMatch(/auctions_list_markets/);
   });
 });

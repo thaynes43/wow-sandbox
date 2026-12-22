@@ -14,6 +14,7 @@
     "@wow/auctions": "workspace:*",
     "@wow/auth": "workspace:*",
     "@wow/db": "workspace:*",
+    "@wow/favor": "workspace:*",
     "@wow/oauth": "workspace:*",
     "@wow/site": "workspace:*",
     "better-auth": "1.7.29",

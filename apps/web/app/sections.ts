@@ -12,4 +12,9 @@ export const SECTIONS: Section[] = [
     title: "Auctions",
     description: "Item prices and price history from Blizzard and auction house scans.",
   },
+  {
+    href: "/favor",
+    title: "Merchant's Favor",
+    description: "Pick recipes and rewards, get the crates and materials to buy for them.",
+  },
 ];

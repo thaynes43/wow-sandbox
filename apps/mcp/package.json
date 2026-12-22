@@ -16,6 +16,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@wow/auctions": "workspace:*",
     "@wow/db": "workspace:*",
+    "@wow/favor": "workspace:*",
     "@wow/oauth": "workspace:*",
     "@wow/site": "workspace:*",
     "express": "5.2.1",
