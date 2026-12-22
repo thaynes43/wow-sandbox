@@ -4,7 +4,7 @@ World of Warcraft Forever tools: one site for a small group of players, with an 
 
 | Folder | Contents |
 | --- | --- |
-| [`apps/`](apps/README.md) | The site (`web`) and its MCP server (`mcp`) |
+| [`apps/`](apps/README.md) | The site (`web`), its MCP server (`mcp`) and the commands that run and exit (`jobs`) |
 | [`packages/`](packages/README.md) | Code the apps share: database, sign-in, MCP OAuth, and each tool's own package |
 | [`addons/`](addons/README.md) | In-game addons, one folder each |
 | `tools/` | Repo checks, the stand-in Authentik for tests, and the local dev launcher |

@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
+import { parseItem, storeItems } from "@wow/auctions/feed";
+import { itemRecord } from "@wow/auctions/testing";
 import { users } from "@wow/db";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
 import { defaultPersonas, startFakeOidc, type FakeOidc } from "@wow/fake-oidc";
@@ -26,6 +28,7 @@ let routes: {
   register: typeof import("./oauth/register/route");
   authorize: typeof import("./oauth/authorize/route");
   token: typeof import("./oauth/token/route");
+  details: typeof import("./auctions/items/[id]/details/route");
 };
 let oauth: typeof import("@wow/oauth");
 
@@ -159,6 +162,7 @@ beforeAll(async () => {
     register: await import("./oauth/register/route"),
     authorize: await import("./oauth/authorize/route"),
     token: await import("./oauth/token/route"),
+    details: await import("./auctions/items/[id]/details/route"),
   };
   oauth = await import("@wow/oauth");
 });
@@ -205,6 +209,28 @@ describe("someone outside the group", () => {
       expect(new URL(location, BASE).searchParams.get("error")).toBe(code);
     }
     expect(await pg.db.select().from(users)).toHaveLength(0);
+  });
+});
+
+describe("an item's details", () => {
+  const ask = (id: string, jar: Jar = new Map()) =>
+    routes.details.GET(new Request(`${BASE}/auctions/items/${id}/details`, { headers: { cookie: cookie(jar) } }), { params: Promise.resolve({ id }) });
+
+  it("go to a signed-in member only", async () => {
+    await storeItems(pg.db, [parseItem(900001, itemRecord({ id: 900001, name: "Made-up Boots", slot: ["FEET", "Feet"] })), parseItem(900002, null)]);
+    const signedOut = await ask("900001");
+    expect(signedOut.status).toBe(401);
+    expect(await signedOut.text()).not.toContain("Made-up");
+    expect((await ask("900001", (await signIn("outsider")).jar)).status).toBe(401);
+
+    const { jar } = await signIn("member");
+    const found = await ask("900001", jar);
+    expect(found.status).toBe(200);
+    expect(found.headers.get("cache-control")).toBe("private, no-store");
+    expect(await found.json()).toEqual({ status: "found", details: { id: 900001, name: "Made-up Boots", quality: 1, slot: "Feet", type: "Junk" } });
+    expect(await (await ask("900002", jar)).json()).toEqual({ status: "no_record" });
+    expect(await (await ask("900003", jar)).json()).toEqual({ status: "not_yet" });
+    for (const bad of ["0", "-1", "1e3", "x", "12345678901"]) expect((await ask(bad, jar)).status, bad).toBe(400);
   });
 });
 

@@ -5,7 +5,7 @@ export interface RewardFilter {
   profession?: Profession | "none";
   query?: string;
   /** What each reward does, by item id, so "agility" finds the recipes that give it. */
-  lines?: Readonly<Record<number, string>>;
+  lines?: Readonly<Record<number, string | null>>;
 }
 
 /** Rewards by profession ("none" for the rest) and by words in the name or in what they do, in the file's order. */

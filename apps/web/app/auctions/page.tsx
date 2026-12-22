@@ -6,6 +6,7 @@ import { formatCount } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
 import { BlizzardSource, ScanAge, SampleBadge } from "./_components/badges";
 import { ItemName } from "./_components/item-name";
+import { tip, TipButton } from "./_components/item-tip";
 import { MarketSwitcher } from "./_components/market-switcher";
 import { Money } from "./_components/money";
 import { param, resolveMarket } from "./_lib/market";
@@ -144,9 +145,10 @@ async function SearchResults({
             {hits.map((hit) => (
               <tr key={hit.id} className="hover:bg-surface-2">
                 <td className={td}>
-                  <Link href={itemHref(hit.id)} className="no-underline hover:underline">
+                  <Link href={itemHref(hit.id)} {...tip(hit.id)} className="no-underline hover:underline">
                     <ItemName name={hit.name} quality={hit.quality} className={hit.nameKnown ? "font-medium" : "text-fg-2"} />
                   </Link>
+                  <TipButton id={hit.id} name={hit.name} className="-my-2 align-middle" />
                 </td>
                 <td className={`${td} text-right`}>
                   <Money copper={hit.blizzardLowestUnitBuyout} />
@@ -199,9 +201,10 @@ async function BlizzardTable({ marketId, itemHref }: { marketId: number; itemHre
             {latest.rows.map((row) => (
               <tr key={`${row.itemId}:${row.suffixId}`} className="hover:bg-surface-2">
                 <td className={td}>
-                  <Link href={itemHref(row.itemId, row.suffixId)} className="no-underline hover:underline">
+                  <Link href={itemHref(row.itemId, row.suffixId)} {...tip(row.itemId, row.suffixId !== 0)} className="no-underline hover:underline">
                     <ItemName name={row.name} quality={row.quality} className={row.nameKnown ? "font-medium" : "text-fg-2"} />
                   </Link>
+                  <TipButton id={row.itemId} name={row.name} bonus={row.suffixId !== 0} className="-my-2 align-middle" />
                   {row.suffixId ? <span className="ml-2 text-xs text-fg-3">{variantLabel(row.suffixId, null)}</span> : null}
                 </td>
                 <td className={`${td} text-right`}>
@@ -252,9 +255,10 @@ async function LatestScanTable({ marketId, itemHref }: { marketId: number; itemH
             {scan.rows.map((row) => (
               <tr key={`${row.itemId}:${row.suffixId}`} className="hover:bg-surface-2">
                 <td className={td}>
-                  <Link href={itemHref(row.itemId, row.suffixId)} className="no-underline hover:underline">
+                  <Link href={itemHref(row.itemId, row.suffixId)} {...tip(row.itemId, row.suffixId !== 0)} className="no-underline hover:underline">
                     <ItemName name={row.name} quality={row.quality} suffix={row.suffixName} className="font-medium" />
                   </Link>
+                  <TipButton id={row.itemId} name={row.name} bonus={row.suffixId !== 0} className="-my-2 align-middle" />
                 </td>
                 <td className={`${td} text-right`}>
                   <Money copper={row.minUnitBuyout} />

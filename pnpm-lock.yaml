@@ -443,6 +443,9 @@ importers:
       '@wow/fake-oidc':
         specifier: workspace:*
         version: link:../fake-oidc
+      '@wow/favor':
+        specifier: workspace:*
+        version: link:../../packages/favor
       embedded-postgres:
         specifier: 16.16.0-beta.19
         version: 16.16.0-beta.19

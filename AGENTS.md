@@ -10,6 +10,7 @@ World of Warcraft Forever tools: one site with an MCP server, plus addons. Layou
 - This repo is public. Never commit auction exports, SavedVariables, character or account names, or credentials. Tests and seed data use made-up data.
 - Addons run in the game client on Lua 5.1 and must not automate play: no buying, bidding or posting without a player's click.
 - API data and uploaded data stay apart: API data is deleted within 30 days and never enters permanent history (ADR-001). The database enforces the expiry; read API data only through the `auctions.live_api_*` views (ADR-003). Only the `feed` role holds the Blizzard key.
+- What an item does comes from Blizzard's record (ADR-005), never from memory and never a guess. Blizzard's text is shown as text, not HTML. A section whose items nobody may have listed adds their ids in `apps/jobs/src/scripts/feed.ts`.
 - Access fails closed (ADR-002): only a verified `groups` claim containing `AUTH_ALLOWED_GROUP` gets in, on the web and through MCP. Do not add a default group, a local login or a path that creates a session without the gate.
 - `tools/fake-oidc` is for tests and `pnpm dev` only. Never import it from app or package runtime code.
 - Site-wide code (`packages/site`, `db`, `auth`, `oauth`, the web layout) never imports a tool's package. A tool keeps its tables in its own Postgres schema and prefixes its MCP tools with its section (`auctions_`, `favor_`).

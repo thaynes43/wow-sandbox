@@ -3,6 +3,7 @@ import { CAMPS, PLAN_LIMITS, SIMPLE_RULE, type Faction, type FavorPlan, type Npc
 import { formatCount } from "@/lib/format";
 import { BlizzardSource, SampleBadge, ScanAge } from "../../auctions/_components/badges";
 import { ItemName } from "../../auctions/_components/item-name";
+import { ItemTip, tip, TipButton } from "../../auctions/_components/item-tip";
 import { Money } from "../../auctions/_components/money";
 import { Unconfirmed } from "./unconfirmed";
 
@@ -133,7 +134,18 @@ function Place({ children }: { children: ReactNode }) {
   return <span className="w-full text-sm font-normal text-fg-2 sm:ml-auto sm:w-auto">{children}</span>;
 }
 
-const Tick = () => <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-(--button)" />;
+/** A row to tick off. `item` is what its card is about. */
+function Row({ item, children }: { item?: { itemId: number; name: string }; children: ReactNode }) {
+  return (
+    <li className="relative">
+      <label className={`${row} ${item ? "any-pointer-coarse:pr-11" : ""}`}>
+        <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-(--button)" {...(item ? tip(item.itemId) : {})} />
+        {children}
+      </label>
+      {item ? <TipButton id={item.itemId} name={item.name} className="absolute right-2 top-1" /> : null}
+    </li>
+  );
+}
 
 function UnitPrice({ purchase: p }: { purchase: PlanPurchase }) {
   if (p.unitFrom === null || p.unitTo === null || p.bought === 1) return null;
@@ -158,70 +170,58 @@ function CrateSteps({ plan, faction }: { plan: PlanView; faction: Faction }) {
     <>
       <StepCard number={1} title={buy.length > 0 ? "Buy at the auction house" : "Nothing to buy"} aside={buy.length > 0 ? <Money copper={plan.cost} pad={false} className="ml-auto text-sm font-normal text-fg-2" /> : null}>
         {plan.purchases.map((p) => (
-          <li key={`${p.itemId}:${p.needed}:${p.owned}`}>
-            <label className={row}>
-              <Tick />
-              <span className="min-w-0 flex-1">
-                <span className="num font-medium">{formatCount(p.bought > 0 ? p.bought : p.owned)}</span> <ItemName name={p.name} quality={p.quality} className="font-medium" />
-                {p.owned > 0 ? <span className="block text-xs text-fg-3">{p.bought > 0 ? `plus ${formatCount(p.owned)} you have` : "you have these"}</span> : null}
+          <Row key={`${p.itemId}:${p.needed}:${p.owned}`} item={p}>
+            <span className="min-w-0 flex-1">
+              <span className="num font-medium">{formatCount(p.bought > 0 ? p.bought : p.owned)}</span> <ItemName name={p.name} quality={p.quality} tip={p.itemId} className="font-medium" />
+              {p.owned > 0 ? <span className="block text-xs text-fg-3">{p.bought > 0 ? `plus ${formatCount(p.owned)} you have` : "you have these"}</span> : null}
+            </span>
+            {p.bought > 0 ? (
+              <span className="shrink-0 text-right">
+                <Money copper={p.cost} />
+                <UnitPrice purchase={p} />
               </span>
-              {p.bought > 0 ? (
-                <span className="shrink-0 text-right">
-                  <Money copper={p.cost} />
-                  <UnitPrice purchase={p} />
-                </span>
-              ) : null}
-            </label>
-          </li>
+            ) : null}
+          </Row>
         ))}
       </StepCard>
 
       <StepCard number={2} title="Fill the crates">
         {plan.crates.flatMap((c) =>
           c.fills.map((f) => (
-            <li key={`${c.itemId}:${f.itemId}:${f.crates}`}>
-              <label className={row}>
-                <Tick />
-                <span className="min-w-0 flex-1">
-                  <span className="num font-medium">{formatCount(f.crates)}</span> <ItemName name={c.name} quality={c.quality} className="font-medium" />
-                  <span className="block text-fg-2">
-                    {f.crates === 1 ? "with" : "each with"} <span className="num">{f.perCrate}</span> <ItemName name={f.name} quality={f.quality} />
-                  </span>
+            <Row key={`${c.itemId}:${f.itemId}:${f.crates}`} item={c}>
+              <span className="min-w-0 flex-1">
+                <span className="num font-medium">{formatCount(f.crates)}</span> <ItemName name={c.name} quality={c.quality} tip={c.itemId} className="font-medium" />
+                <span className="block text-fg-2">
+                  {f.crates === 1 ? "with" : "each with"} <span className="num">{f.perCrate}</span> <ItemName name={f.name} quality={f.quality} tip={f.itemId} />
                 </span>
-              </label>
-            </li>
+              </span>
+            </Row>
           )),
         )}
       </StepCard>
 
       <StepCard number={3} title={`Hand them in to ${camp.handIn.name}`} aside={<Place>{`${camp.place}, ${camp.zone} (${place(camp.handIn)})`}</Place>}>
         {plan.handIn.map((h) => (
-          <li key={`${h.itemId}:${h.count}`}>
-            <label className={row}>
-              <Tick />
-              <span className="min-w-0 flex-1">
-                <span className="num font-medium">{formatCount(h.count)}</span> <ItemName name={h.count === 1 ? h.name : `${h.name}s`} quality={h.quality} className="font-medium" />
-                {h.favorConfirmed ? null : (
-                  <>
-                    {" "}
-                    <Unconfirmed title="Our sources do not settle this amount yet." />
-                  </>
-                )}
-              </span>
-              <span className="num shrink-0 text-fg-2">{formatCount(h.favor)} favor</span>
-            </label>
-          </li>
+          <Row key={`${h.itemId}:${h.count}`} item={h}>
+            <span className="min-w-0 flex-1">
+              <span className="num font-medium">{formatCount(h.count)}</span> <ItemName name={h.count === 1 ? h.name : `${h.name}s`} quality={h.quality} tip={h.itemId} className="font-medium" />
+              {h.favorConfirmed ? null : (
+                <>
+                  {" "}
+                  <Unconfirmed title="Our sources do not settle this amount yet." />
+                </>
+              )}
+            </span>
+            <span className="num shrink-0 text-fg-2">{formatCount(h.favor)} favor</span>
+          </Row>
         ))}
         {plan.favorFromFirstCrates > 0 ? (
-          <li>
-            <label className={row}>
-              <Tick />
-              <span className="min-w-0 flex-1">
-                Quests from your first crates: Shipping Label{plan.favorFromFirstCrates > 50 ? " and You're Hired!" : ""}
-              </span>
-              <span className="num shrink-0 text-fg-2">{formatCount(plan.favorFromFirstCrates)} favor</span>
-            </label>
-          </li>
+          <Row>
+            <span className="min-w-0 flex-1">
+              Quests from your first crates: Shipping Label{plan.favorFromFirstCrates > 50 ? " and You're Hired!" : ""}
+            </span>
+            <span className="num shrink-0 text-fg-2">{formatCount(plan.favorFromFirstCrates)} favor</span>
+          </Row>
         ) : null}
       </StepCard>
     </>
@@ -233,40 +233,37 @@ function Spend({ result, faction, number }: { result: FavorPlan; faction: Factio
   return (
     <StepCard number={number} title="Spend the favor" aside={<Place>{`${camp.place}, ${camp.zone}`}</Place>}>
       {result.rewards.map(({ reward, name, itemId, quantity, favor, vendor, onAuctionHouse }) => (
-        <li key={`${itemId}:${quantity}`}>
-          <label className={row}>
-            <Tick />
-            <span className="min-w-0 flex-1">
-              {quantity > 1 ? <span className="num font-medium">{quantity} </span> : null}
-              <ItemName name={name} quality={reward.quality} className="font-medium" />
-              {reward.status === "unconfirmed" ? (
-                <>
-                  {" "}
-                  <Unconfirmed />
-                </>
-              ) : null}
-              <span className="block text-xs text-fg-3">
-                {vendor.name} ({place(vendor)})
-                {reward.standing ? ` · needs ${reward.standing}` : ""}
-                {reward.skill ? ` · needs skill ${reward.skill}` : ""}
+        <Row key={`${itemId}:${quantity}`} item={{ itemId, name }}>
+          <span className="min-w-0 flex-1">
+            {quantity > 1 ? <span className="num font-medium">{quantity} </span> : null}
+            <ItemName name={name} quality={reward.quality} tip={itemId} className="font-medium" />
+            {reward.status === "unconfirmed" ? (
+              <>
+                {" "}
+                <Unconfirmed />
+              </>
+            ) : null}
+            <span className="block text-xs text-fg-3">
+              {vendor.name} ({place(vendor)})
+              {reward.standing ? ` · needs ${reward.standing}` : ""}
+              {reward.skill ? ` · needs skill ${reward.skill}` : ""}
+            </span>
+            {reward.note ? <span className="block text-xs text-fg-3">{reward.note}</span> : null}
+            {onAuctionHouse ? (
+              <span className="block text-xs text-fg-2">
+                Also on the auction house for <Money copper={onAuctionHouse.cost} pad={false} />
               </span>
-              {reward.note ? <span className="block text-xs text-fg-3">{reward.note}</span> : null}
-              {onAuctionHouse ? (
-                <span className="block text-xs text-fg-2">
-                  Also on the auction house for <Money copper={onAuctionHouse.cost} pad={false} />
-                </span>
-              ) : null}
-            </span>
-            <span className="num shrink-0 text-right text-fg-2">
-              {formatCount(favor)} favor
-              {reward.copper ? (
-                <span className="block text-xs">
-                  + <Money copper={reward.copper * quantity} pad={false} />
-                </span>
-              ) : null}
-            </span>
-          </label>
-        </li>
+            ) : null}
+          </span>
+          <span className="num shrink-0 text-right text-fg-2">
+            {formatCount(favor)} favor
+            {reward.copper ? (
+              <span className="block text-xs">
+                + <Money copper={reward.copper * quantity} pad={false} />
+              </span>
+            ) : null}
+          </span>
+        </Row>
       ))}
     </StepCard>
   );
@@ -288,7 +285,7 @@ function Cheapest({ result, plan }: { result: FavorPlan; plan: PlanView }) {
               .map((p) => (
                 <li key={p.itemId} className="flex items-baseline justify-between gap-3">
                   <span className="min-w-0">
-                    <span className="num">{formatCount(p.bought)}</span> <ItemName name={p.name} quality={p.quality} />
+                    <span className="num">{formatCount(p.bought)}</span> <ItemTip id={p.itemId} name={p.name} quality={p.quality} />
                   </span>
                   <Money copper={p.cost} className="shrink-0" />
                 </li>
@@ -301,8 +298,8 @@ function Cheapest({ result, plan }: { result: FavorPlan; plan: PlanView }) {
             {plan.crates.flatMap((c) =>
               c.fills.map((f) => (
                 <li key={`${c.itemId}:${f.itemId}`}>
-                  <span className="num">{formatCount(f.crates)}</span> <ItemName name={c.name.replace("Waylaid Crate: ", "")} quality={c.quality} /> with{" "}
-                  <span className="num">{f.perCrate}</span> <ItemName name={f.name} quality={f.quality} />
+                  <span className="num">{formatCount(f.crates)}</span> <ItemTip id={c.itemId} name={c.name.replace("Waylaid Crate: ", "")} quality={c.quality} /> with{" "}
+                  <span className="num">{f.perCrate}</span> <ItemTip id={f.itemId} name={f.name} quality={f.quality} />
                 </li>
               )),
             )}

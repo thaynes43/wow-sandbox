@@ -15,17 +15,21 @@ export const FAVOR_ITEM_IDS: readonly number[] = [
   ...MATERIALS.map((m) => m.itemId),
 ];
 
-/** The details of every reward Blizzard has a record for, by item id. */
-export function getRewardDetails(db: Database): Promise<Map<number, ItemDetails>> {
+/** The rewards' details by item id; null for one Blizzard has no record of. */
+export function getRewardDetails(db: Database): Promise<Map<number, ItemDetails | null>> {
   return getItemDetails(db, REWARD_IDS);
 }
 
-/** One line per reward on what it does, by item id. For a recipe, what the item it makes does. */
-export function rewardLines(details: ReadonlyMap<number, ItemDetails>): Record<number, string> {
-  return Object.fromEntries(
-    [...details].flatMap(([id, d]) => {
-      const line = itemLine(d);
-      return line ? [[id, line]] : [];
-    }),
-  );
+/**
+ * One line per reward on what it does, by item id. For a recipe, what the item
+ * it makes does. Null when Blizzard has no record; absent when there is
+ * nothing to say or nobody has looked yet.
+ */
+export function rewardLines(details: ReadonlyMap<number, ItemDetails | null>): Record<number, string | null> {
+  const lines: Record<number, string | null> = {};
+  for (const [id, d] of details) {
+    const line = d && itemLine(d);
+    if (line || d === null) lines[id] = line;
+  }
+  return lines;
 }

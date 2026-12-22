@@ -1,5 +1,6 @@
+import { Fragment } from "react";
 import { CRATES, findSupplyItem, LIMITS, REWARDS, SOURCES, type SourceId } from "@wow/favor";
-import { ItemName } from "../../auctions/_components/item-name";
+import { ItemTip } from "../../auctions/_components/item-tip";
 import { Unconfirmed } from "./unconfirmed";
 
 const RANKS = ["Apprentice", "Journeyman", "Expert", "Artisan"];
@@ -33,7 +34,7 @@ export function Crates() {
             {BY_RANK.map((crate) => (
               <tr key={crate.itemId} className="align-top">
                 <td className="px-3 py-2">
-                  <ItemName name={crate.name.replace("Waylaid Crate: ", "")} quality={crate.quality} className="font-medium" />
+                  <ItemTip id={crate.itemId} name={crate.name.replace("Waylaid Crate: ", "")} quality={crate.quality} className="font-medium" />
                   <span className="mt-0.5 block text-xs text-fg-3 sm:hidden">
                     <Fills crate={crate} /> · level {crate.minLevel}
                   </span>
@@ -61,7 +62,12 @@ export function Crates() {
 }
 
 function Fills({ crate }: { crate: (typeof CRATES)[number] }) {
-  return crate.fills.map((fill) => `${fill.quantity} ${findSupplyItem(fill.itemId)!.name}`).join(", ");
+  return crate.fills.map((fill, i) => (
+    <Fragment key={fill.itemId}>
+      {i > 0 ? ", " : ""}
+      {fill.quantity} <ItemTip id={fill.itemId} name={findSupplyItem(fill.itemId)!.name} />
+    </Fragment>
+  ));
 }
 
 /** The sites behind the crates and rewards, one link each, and the oldest check. */
@@ -81,7 +87,7 @@ function Sources() {
           </a>
         </span>
       ))}
-      .
+      . Item details from Blizzard.
     </p>
   );
 }
