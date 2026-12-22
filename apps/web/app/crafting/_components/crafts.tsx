@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { findItem, type Material, type PricedCraft } from "@wow/crafting";
+import { findItem, type ItemRow, type Material, type PricedCraft, type RecipeRow } from "@wow/crafting";
 import { formatCount } from "@/lib/format";
 import { ItemName } from "../../auctions/_components/item-name";
+import { ItemTip, tip, TipButton } from "../../auctions/_components/item-tip";
 import { Money } from "../../auctions/_components/money";
 import { learnedFrom, NO_SALE, wait } from "./labels";
 
@@ -63,14 +64,17 @@ function Name({ craft: { recipe, makes } }: { craft: PricedCraft }) {
         <path d="m6 3.5 4.5 4.5L6 12.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       <span className="min-w-0">
-        <ItemName name={recipe.name} quality={item?.quality ?? null} className="font-medium" />
+        <span {...(item ? tip(item.id) : {})}>
+          <ItemName name={recipe.name} quality={item?.quality ?? null} className="font-medium" />
+        </span>
         {item && (item.name !== recipe.name || makes > 1) ? (
           <span className="text-fg-2">
             {" "}
-            makes {recipe.range ? `${recipe.range[0]} to ${recipe.range[1]}` : formatCount(makes)}
+            makes {amount(recipe, makes)}
             {item.name !== recipe.name ? ` ${item.name}` : ""}
           </span>
         ) : null}
+        {item ? <TipButton id={item.id} name={item.name} /> : null}
         <Small>{facts.join(" · ")}</Small>
         <span className="mt-0.5 hidden text-xs text-fg-2 sm:block">
           {recipe.materials.map(([id, quantity]) => `${formatCount(quantity)} ${findItem(id)!.name}`).join(", ")}
@@ -79,6 +83,11 @@ function Name({ craft: { recipe, makes } }: { craft: PricedCraft }) {
     </div>
   );
 }
+
+const amount = (recipe: RecipeRow, makes: number) => (recipe.range ? `${recipe.range[0]} to ${recipe.range[1]}` : formatCount(makes));
+
+/** An item name that opens its card. */
+const Item = ({ item }: { item: Pick<ItemRow, "id" | "name" | "quality"> }) => <ItemTip id={item.id} name={item.name} quality={item.quality ?? undefined} />;
 
 function missing(materials: Material[]): string {
   const none = materials.filter((m) => m.how === "missing");
@@ -131,6 +140,14 @@ function Breakdown({ craft, market }: { craft: PricedCraft; market: string }) {
     <div className="space-y-3 border-t border-line bg-surface-2 px-3 py-3 text-sm sm:pl-8">
       <Materials materials={craft.materials} />
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-fg-2 empty:hidden">
+        {recipe.makes !== null ? (
+          <>
+            <dt className="text-fg-3">Makes</dt>
+            <dd>
+              {amount(recipe, craft.makes)} <Item item={findItem(recipe.makes)!} />
+            </dd>
+          </>
+        ) : null}
         {sale ? (
           <>
             <dt className="text-fg-3">Sells for</dt>
@@ -147,7 +164,7 @@ function Breakdown({ craft, market }: { craft: PricedCraft; market: string }) {
               {taughtBy.map((item, i) => (
                 <span key={item.id}>
                   {i > 0 ? ", " : ""}
-                  <ItemName name={item.name} quality={item.quality} />
+                  <Item item={item} />
                 </span>
               ))}
             </dd>
@@ -176,7 +193,7 @@ function Materials({ materials }: { materials: Material[] }) {
         <li key={m.itemId}>
           <div className="flex items-baseline justify-between gap-3">
             <span className="min-w-0">
-              <span className="num">{formatCount(m.quantity)}</span> <ItemName name={m.name} quality={m.quality} />{" "}
+              <span className="num">{formatCount(m.quantity)}</span> <Item item={{ id: m.itemId, name: m.name, quality: m.quality }} />{" "}
               <span className="text-xs text-fg-3">
                 <Origin material={m} />
               </span>
