@@ -1,20 +1,16 @@
 # wow-sandbox
 
-World of Warcraft Forever tools: an auction house web app and MCP server, plus addons.
+World of Warcraft Forever tools: one site for a small invited group, with an MCP server for their agents, plus in-game addons.
 
-| Folder | Contents | State |
-| --- | --- | --- |
-| [`addons/`](addons/README.md) | In-game addons, one folder each | Ready for addons |
-| [`apps/`](apps/README.md) | The auction web app and its MCP server | Planned |
-| `packages/` | Code shared by the apps | Planned |
-| `tools/` | Scripts that check this repo | `check-addons` |
-| [`docs/`](docs/adr/001-monorepo-and-market-data.md) | Decisions | |
+| Folder | Contents |
+| --- | --- |
+| [`apps/`](apps/README.md) | The site (`web`) and its MCP server (`mcp`) |
+| [`packages/`](packages/README.md) | Code the apps share: database, sign-in, MCP OAuth, and each tool's own package |
+| [`addons/`](addons/README.md) | In-game addons, one folder each |
+| `tools/` | Repo checks, the stand-in Authentik for tests, and the local dev launcher |
+| [`docs/`](docs/) | [Decisions](docs/adr/) and [deployment](docs/deploy.md) |
 
-## Add an addon
-
-1. Copy the addon's folder to `addons/<AddonName>`. The folder name must match its `.toc` file.
-2. Run `pnpm check:addons`.
-3. Open a pull request.
+The site lives at the address in `SITE_URL` (today `https://wowforever.haynesnetwork.com`). Its first tool is the auction house: prices and price history per item and market, from uploaded scans. Sign-in is Authentik, for members of one group only ([ADR-002](docs/adr/002-site-stack-and-access.md)).
 
 ## Develop
 
@@ -22,8 +18,20 @@ Needs Node 24 or later and pnpm.
 
 ```bash
 pnpm install
-pnpm test           # every package's tests
+pnpm dev            # the whole site on made-up data: http://localhost:3000, MCP on :8081
+pnpm lint
+pnpm typecheck
+pnpm test           # every package's tests, one package at a time
+pnpm build          # the web app's production build
 pnpm check:addons   # every addon can load
 ```
+
+`pnpm dev` starts a throwaway Postgres with sample data and a stand-in Authentik; on its sign-in page, pick a made-up person. Nothing it creates outlives the process.
+
+## Add an addon
+
+1. Copy the addon's folder to `addons/<AddonName>`. The folder name must match its `.toc` file.
+2. Run `pnpm check:addons`.
+3. Open a pull request.
 
 Auction exports and SavedVariables can contain character names. This repo is public, so never commit them.

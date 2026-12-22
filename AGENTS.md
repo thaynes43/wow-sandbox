@@ -2,20 +2,27 @@
 
 Guide for agents working in this repo. `CLAUDE.md` is a symlink to this file.
 
-World of Warcraft Forever tools: an auction house web app and MCP server (planned), plus addons. Layout and commands are in [README.md](README.md); decisions are in [docs/adr/](docs/adr/).
+World of Warcraft Forever tools: one site with an MCP server, plus addons. Layout and commands are in [README.md](README.md); decisions are in [docs/adr/](docs/adr/); deployment needs are in [docs/deploy.md](docs/deploy.md).
 
 ## Rules
 
 - One branch per task (`agent/<slug>`), a pull request for every change, never push to `main`.
-- This repo is public. Never commit auction exports, SavedVariables, character or account names, or credentials. Tests use made-up data.
+- This repo is public. Never commit auction exports, SavedVariables, character or account names, or credentials. Tests and seed data use made-up data.
 - Addons run in the game client on Lua 5.1 and must not automate play: no buying, bidding or posting without a player's click.
-- API data and uploaded data stay apart: API data is deleted within 30 days and never enters permanent history (ADR-001).
+- API data and uploaded data stay apart: API data is deleted within 30 days and never enters permanent history (ADR-001). The database enforces the expiry; keep API reads on `auctions.live_api_item_prices`.
+- Access fails closed (ADR-002): only a verified `groups` claim containing `AUTH_ALLOWED_GROUP` gets in, on the web and through MCP. Do not add a default group, a local login or a path that creates a session without the gate.
+- `tools/fake-oidc` is for tests and `pnpm dev` only. Never import it from app or package runtime code.
+- Site-wide code (`packages/site`, `db`, `auth`, `oauth`, the web layout) never imports a tool's package. A tool keeps its tables in its own Postgres schema and prefixes its MCP tools with its section (`auctions_`).
+- Every MCP tool and query result is bounded.
+- Prices are asking prices in copper. Pages and tools say so and never call them sales.
 - Record a decision that others must follow as a new file in `docs/adr/`.
 - Work is tracked in OpenProject, project `haynes-engineering`, saga 1365. Do not keep a second backlog here.
 
 ## Before a pull request
 
-Run `pnpm test` and `pnpm check:addons`. CI runs both and checks that Lua files parse.
+Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `pnpm check:addons`. CI runs all of them, checks that Lua files parse, and builds the image.
+
+Tests that need Postgres start an embedded Postgres 16 per test file. Suites run one package at a time with at most two workers; keep it that way, the dev pods and CI share nodes.
 
 ## Automated PR review
 

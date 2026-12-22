@@ -1,8 +1,32 @@
 # Apps
 
-Planned, in this order:
+Both apps ship in one image (`ghcr.io/thaynes43/wowforever`, see the [Dockerfile](../Dockerfile) and [deployment](../docs/deploy.md)).
 
-1. `auctions-web`: the web app. Item prices and history, then the crafting planner and steals.
-2. `auctions-mcp`: the MCP server. Agents upload exports and query the same data.
+## `web`
 
-See [the first decision record](../docs/adr/001-monorepo-and-market-data.md) for how market data is handled.
+The site, Next.js. Every page needs a signed-in member of the allowed Authentik group ([ADR-002](../docs/adr/002-site-stack-and-access.md)).
+
+| Path | What |
+| --- | --- |
+| `/signin` | Sign in with Authentik |
+| `/` | The site's tools, from `app/sections.ts` |
+| `/auctions` | Item search and the market's latest scan |
+| `/auctions/items/<id>` | An item's latest price per variant, scan age, history chart and scans |
+| `/api/auth/*` | Better Auth (the Authentik callback is `/api/auth/callback/authentik`) |
+| `/oauth/*`, `/.well-known/*` | The authorization server MCP clients sign in through |
+| `/api/health` | Liveness |
+
+A new tool adds an entry to `app/sections.ts` and its own route folder. Site-wide parts (layout, sign-in, OAuth) never import a tool's package.
+
+## `mcp`
+
+One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every request needs a bearer token from the site's authorization server with the `read` scope. Tool names start with their section:
+
+| Tool | Returns |
+| --- | --- |
+| `auctions_list_markets` | Markets (region, ruleset, faction) and each one's latest scan |
+| `auctions_search_items` | Items by name or id with the latest lowest buyout, at most 25 |
+| `auctions_get_item_price` | An item's latest scan result per variant in one market |
+| `auctions_get_item_history` | Per-scan history of one variant, at most 200 points and 365 days |
+
+All prices are asking prices in copper, not sales. Results built on seed data say `sampleData: true`.
