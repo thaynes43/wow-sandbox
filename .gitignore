@@ -1,0 +1,16 @@
+# Node
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+
+# Game data: can contain character and account names
+WTF/
+SavedVariables/
+Auc-ScanData*
+/exports/
