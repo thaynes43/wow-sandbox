@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@types/express": "5.0.6",
+    "@wow/auth": "workspace:*",
     "@wow/config": "workspace:*",
     "embedded-postgres": "16.16.0-beta.19"
   }
