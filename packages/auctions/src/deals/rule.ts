@@ -8,9 +8,9 @@ import type { UsualPrice } from "../usual-prices.js";
 //   Usual price (usual-prices.ts): the median, over the last two weeks, of what
 //   the cheapest listing asked each day.
 //
-//   Deal: listings that ask at most 60% of what the item is worth, where worth
-//   is the lowest of its usual price, its latest day's price, and what the
-//   listings left on the auction house would ask.
+//   Deal: one or two auctions that ask at most 60% of what the item is worth,
+//   where worth is the lowest of its usual price, its latest day's price, and
+//   what the listings left on the auction house would ask.
 //
 // Two kinds need no price history: a listing below what a vendor pays, and one
 // at half of what several other sellers ask right now.
@@ -24,10 +24,14 @@ export const DEAL_RULE = {
   minDays: 7,
   /** A deal asks at most this share of what the item is worth. */
   share: 0.6,
+  /**
+   * And at most this many auctions do. Of the lots of three or more found on
+   * 2026-12-22, nearly all had grown an hour later: they were the new price.
+   * Most lots of one or two were gone.
+   */
+  maxAuctions: 2,
   /** Without enough history: at most this share, */
   restShare: 0.5,
-  /** by at most this many auctions, */
-  restAuctions: 3,
   /** when this many different prices follow */
   restPrices: 4,
   /** and the last of them is at most this many times the first. */
@@ -116,24 +120,28 @@ function belowVendor({ levels, vendorPays }: DealInput): Deal | null {
  * Against the usual price. The listings that stay behind set a limit too: when
  * the market falls they are cheap as well, and whoever resells has to undercut
  * them. The second price above the lot counts, so one odd listing cannot hide
- * a deal. And cheap has to be the exception: where most sellers ask little, the
- * price has changed. So a lot has one price, or fewer than are left above it.
+ * a deal. A lot is every listing cheap enough for its worth, and cheap has to
+ * be the exception: with more than two such auctions, or more cheap prices
+ * than others, the price has changed.
  */
 function belowUsual({ levels, vendorSells }: DealInput, usual: History): Deal | null {
   const cap = least(usual.unitPrice, usual.latest, vendorSells);
   for (let last = levels.length - 1; last >= 0; last--) {
     if (levels[last]!.unitPrice > DEAL_RULE.share * cap) continue;
     const above = levels.length - 1 - last;
-    if (last > 0 && last + 1 >= above) continue;
+    if (last > 0 && last + 1 > above) continue;
     const worth = least(cap, (levels[last + 2] ?? levels[last + 1])?.unitPrice);
-    if (levels[last]!.unitPrice <= DEAL_RULE.share * worth) return lot("usual", levels.slice(0, last + 1), worth);
+    const cheap = DEAL_RULE.share * worth;
+    if (levels[last]!.unitPrice > cheap || (above > 0 && levels[last + 1]!.unitPrice <= cheap)) continue;
+    const deal = lot("usual", levels.slice(0, last + 1), worth);
+    if (deal.auctions <= DEAL_RULE.maxAuctions) return deal;
   }
   return null;
 }
 
 /**
- * Against the other listings, while there is too little history. Only a few
- * auctions may be cheap, and the others must agree: several different prices
+ * Against the other listings, while there is too little history. Only one or
+ * two auctions may be cheap, and the others must agree: several different prices
  * close together. Forty listings at one price are most likely one seller's, so
  * they count as one. What history there is can only lower the worth.
  */
@@ -142,7 +150,7 @@ function belowRest({ levels, usual, vendorSells }: DealInput): Deal | null {
   let auctions = 0;
   for (let last = 0; last + DEAL_RULE.restPrices < levels.length; last++) {
     auctions += levels[last]!.auctions;
-    if (auctions > DEAL_RULE.restAuctions) break;
+    if (auctions > DEAL_RULE.maxAuctions) break;
     const next = levels[last + 1]!.unitPrice;
     if (levels[last + DEAL_RULE.restPrices]!.unitPrice > DEAL_RULE.restSpread * next) continue;
     const worth = least(next, usual?.unitPrice, usual?.latest, vendorSells);

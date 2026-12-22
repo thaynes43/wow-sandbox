@@ -46,7 +46,17 @@ describe("below the usual price", () => {
     // One in between does not hide the bargain below it.
     expect(deal(listed(40_000, 66_000, 97_000, 98_000), { usual })).toMatchObject({ units: 1, from: 40_000, worth: 97_000 });
     // One at a copper is part of the lot and leaves the rest of it alone.
-    expect(deal(listed(1, 40_000, 97_000, 98_000, 99_000), { usual })).toMatchObject({ units: 2, from: 1, upTo: 40_000 });
+    expect(deal(listed(1, 40_000, 97_000, 98_000), { usual })).toMatchObject({ units: 2, from: 1, upTo: 40_000 });
+  });
+
+  it("takes three cheap auctions for the new price, at one price or several, and one big stack for a bargain", () => {
+    const usual = usually(100_000);
+    const others = [97_000, 98_000, 99_000, 100_000];
+    expect(deal(listed([40_000, 2, 2], ...others), { usual })).toMatchObject({ units: 2, auctions: 2 });
+    expect(deal(listed([40_000, 3, 3], ...others), { usual })).toBeNull();
+    // The first two of three as cheap are no deal of their own.
+    expect(deal(listed([30_000, 2, 2], 35_000, ...others), { usual })).toBeNull();
+    expect(deal(listed([40_000, 200, 1], ...others), { usual })).toMatchObject({ units: 200, auctions: 1 });
   });
 
   it("flags nothing while the days are too few, and says nothing about one it cannot judge", () => {

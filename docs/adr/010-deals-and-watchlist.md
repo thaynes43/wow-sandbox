@@ -26,13 +26,13 @@ ADR-009 had its own version for the planner: seven days, plain items only, one s
 
 ### 2. The deal rule
 
-> A deal is every listing that asks at most 60% of what the item is worth, where worth is the lowest of its usual price, its latest day's price, and what the listings left behind would ask.
+> A deal is one or two auctions that ask at most 60% of what the item is worth, where worth is the lowest of its usual price, its latest day's price, and what the listings left behind would ask.
 
 `packages/auctions/src/deals/rule.ts` is one pure function; nothing else decides. What it does about the ways a flag can be wrong:
 
 | Case | What happens |
 | --- | --- |
-| A falling market | The latest day's price and the listings left behind are low as well, so worth falls with them. Where most sellers ask little, that is the price now: a lot has one price, or fewer different prices than are left above it |
+| A falling market | The latest day's price and the listings left behind are low as well, so worth falls with them. Three auctions as cheap as that are the new price, not a bargain (see "Checked"), and so is any low price that most sellers ask |
 | Few auctions, or one seller resetting the price | Days with fewer than five auctions do not count, and the median ignores a few odd days |
 | An item always listed far below its median | The usual price is the usual lowest |
 | One absurd listing | A dear one changes nothing. A cheap one is part of the lot. One in between cannot hide a deal: the second price above the lot counts |
@@ -45,7 +45,7 @@ ADR-009 had its own version for the planner: seven days, plain items only, one s
 ### 3. Two kinds need no history
 
 - **Below what a vendor pays.** A certain gain, so the lot only has to gain one silver, and there is no cut. The price has to be 5% below the vendor's: sellers list at one copper under it all the time. The vendor price of the item counts for its variants too, since the bonus id is a suffix.
-- **Below the other listings.** For items without seven days: at most three auctions, at half or less of what the next listing asks, and the next four different prices lie within half again of each other. Forty listings at one price are most likely one seller's and count as one. What history there is can only lower the worth. The page says that this kind has no history behind it.
+- **Below the other listings.** For items without seven days: one or two auctions, at half or less of what the next listing asks, and the next four different prices lie within half again of each other. Forty listings at one price are most likely one seller's and count as one. What history there is can only lower the worth. The page says that this kind has no history behind it.
 
 ### 4. What a deal shows
 
@@ -74,14 +74,22 @@ How many there are, what all of them cost, what they would leave if sold at thei
 
 `auctions_find_deals` and `auctions_get_watchlist` read. `auctions_watch_item`, `auctions_unwatch_item` and `auctions_mark_watchlist_seen` need the new scope `watchlist`, on the pattern of `upload`.
 
-## Checked on real prices, 2026-12-22, 22:16 UTC
+## Checked on real prices, 2026-12-22
 
-28,080 variants, three hourly snapshots, item details for about half of the items.
+28,640 variants, four hourly snapshots, the last from 23:16 UTC.
 
-- **14 deals**: 11 below the other listings and 3 below the vendor's price. The best were three Snowmaster 9000 at about 3g against 15g, three Pattern: Fine Leather Pants at 1g against 10g, and three Plans: Dark Iron Plate at 5g against 10g. The vendor deals gain 1 to 3 silver each: sellers know the vendor price.
-- Without a look at the two hours before, it would have been 22. The other eight had been listed at that price for an hour or more. With so few snapshots an hour is already most of what is known; with a full day it takes half a day.
-- **The first version was wrong** in three ways, which is where the rules on the few cheap auctions, on agreeing prices and on 5% below the vendor come from: it took the gap between normal and absurd prices for a bargain, forty listings of one seller at 50g for a price, and 28 listings one copper under the vendor's price for a deal.
-- **The usual-price rule could not be tested on real history yet.** With the two hours before standing in for a week, it flagged 29 variants, among them 32 Truesilver Rods at 46s against 95s.
+- **11 deals now**, 10 below the other listings and one below the vendor's price: such as one Recipe: Mighty Rage Potion at 1g 1s where the 18 others ask 2g 85s or more. Those ten gain 57 silver to 2 gold 9 silver. The live data did not hold auctions per price yet, so a stack counted as one auction. A vendor deal gains a few silver: sellers know the vendor price and list one copper under it.
+- **Why two auctions at most.** The rule first allowed three, and any number against the usual price. Its best finds at 22:16 were three Snowmaster 9000 at 3g against 15g and three Pattern: Fine Leather Pants at 1g against 10g. An hour later there were five and ten at that price: the market was falling, and these were its first sellers. All 33 lots it had found, with the two hours before standing in for a week, looked like this an hour later:
+
+| Units in the lot | Lots | All gone | Fewer | As many | More |
+| --- | --- | --- | --- | --- | --- |
+| 1 or 2 | 19 | 14 | 1 | 1 | 3 |
+| 3 or more | 14 | 1 | 1 | 0 | 12 |
+
+- Gone means bought, cancelled or run out; the data cannot tell. It is one hour of one evening, and the limit was chosen on these same lots, so it still has to prove itself.
+- **Earlier versions were wrong** in other ways, which is where the rules on agreeing prices and on 5% below the vendor come from: they took the gap between normal and absurd prices for a bargain, forty listings of one seller at 50g for a price, and 28 listings one copper under the vendor's price for a deal.
+- **The gold planner** counts 2,430 of its 2,436 candidates at the same price as before the change of the usual price.
+- The usual-price rule has not met real history yet.
 
 ## Measured
 
@@ -100,6 +108,7 @@ It should be the next step, once the usual-price deals have run for a week and h
 
 ## Open questions
 
-- **Q-01: 60%, 50 silver, seven days and two weeks.** Look again at the first real usual-price deals, from 2026-12-28.
+- **Q-01: 60%, two auctions, 50 silver, seven days and two weeks.** Look again at the first real usual-price deals, from 2026-12-28.
 - **Q-02: does anything sell?** The feed cannot tell sold from cancelled (ADR-009). A deal in something nobody wants still shows for up to half a day.
-- **Q-03: one seller, several prices.** Blizzard names no sellers, so four prices close together may still be one person's.
+- **Q-03: one big stack.** A stack is one auction, so a stack of 20 can be a deal. Both such stacks seen so far were followed by many more at that price within the hour. If that goes on, goods that stack need a stricter rule.
+- **Q-04: one seller, several prices.** Blizzard names no sellers, so four prices close together may still be one person's.
