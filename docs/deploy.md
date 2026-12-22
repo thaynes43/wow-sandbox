@@ -60,6 +60,8 @@ Members and their agents send Auctioneer exports to the `web` role, at `/auction
 - **Memory:** with uploads of 300,000 listings the `web` process peaked at 370 MB for one at a time and 503 MB for two at once, the most it accepts, so its 1 GiB limit is enough.
 - **Database:** a scan adds roughly 20,000 permanent rows.
 
+Requests that are refused are read to the end before they are answered, within limits, because the proxies lose an answer that comes earlier (ADR-008 decision 1). A 502 on a large upload therefore means that a limit was reached, or that something new answers early.
+
 Agents that were connected before the `upload` scope existed keep reading. To upload, their owner connects them again.
 
 To remove everything one person uploaded: `workingDir: /app/auctions`, command `["/sbin/tini","--","node","--import","tsx","src/scripts/remove-uploads.ts","--email","<address>"]`. It only reports what would go until `--yes` is added.

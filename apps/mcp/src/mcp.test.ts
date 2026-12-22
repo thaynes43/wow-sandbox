@@ -562,10 +562,11 @@ describe("uploading a scan", () => {
   it("hands out a link bound to the user, and later says what became of it", async () => {
     const token = await mintToken("read upload offline_access");
     const { data } = await callTool(token, "auctions_create_upload_link", { market });
-    const link = data as { uploadId: string; url: string; market: string; examples: { macOrLinux: string } };
+    const link = data as { uploadId: string; url: string; market: string; check: string; examples: { macOrLinux: string } };
     expect(link.url).toMatch(new RegExp(`^${ORIGIN}/auctions/upload/[\\w-]{43}$`));
     expect(link.market).toBe(market);
     expect(link.examples.macOrLinux).toContain(link.url);
+    expect(link.check).toBe(`curl -sS "${link.url}"`);
     const status = async (bearer: string) => (await callTool(bearer, "auctions_get_upload", { uploadId: link.uploadId })).data?.uploads as Record<string, unknown>[] | undefined;
     expect((await status(token))![0]).toMatchObject({ status: "waiting", market });
 

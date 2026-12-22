@@ -3,8 +3,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { users } from "@wow/db";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
-import { fakeExport, type FakeHouse } from "@wow/auctions/testing";
+import { fakeExport, fakeMarket, type FakeHouse } from "@wow/auctions/testing";
 import { defaultPersonas, startFakeOidc, type FakeOidc } from "@wow/fake-oidc";
+import { send, serve, startStrictProxy, zeros, type Running } from "../test/http";
 
 // The two upload endpoints through the web app's own route handlers, with a
 // stand-in Authentik and a real Postgres: who may upload, that a link works
@@ -178,4 +179,147 @@ describe("a one-time upload link", () => {
     for (const release of slots) release();
     expect((await put(token, file())).status).toBe(200);
   });
+});
+
+describe("a link's own answer to GET", () => {
+  const get = async (token: string) => {
+    const res = await link.GET(new Request(`${BASE}/auctions/upload/x`), { params: Promise.resolve({ token }) });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+
+  it("says whether the link works and for which market, and does not use it up", async () => {
+    const { userId } = await signIn();
+    const { token } = await makeLink(userId);
+    for (let i = 0; i < 2; i++) expect(await get(token)).toMatchObject({ status: 200, body: { status: "waiting", market: MARKET } });
+    expect((await put(token, file())).status).toBe(200);
+    expect(await get(token)).toMatchObject({ status: 404, body: { error: "bad_link" } });
+    expect(await get("A".repeat(43))).toMatchObject({ status: 404, body: { error: "bad_link" } });
+  });
+
+  it("says so when the owner lost access", async () => {
+    const { userId } = await signIn();
+    const { token } = await makeLink(userId);
+    await pg.db.update(users).set({ membershipCheckedAt: sql`now() - interval '10 minutes'` }).where(eq(users.id, userId));
+    idp.personas.get("member")!.groups = [];
+    expect(await get(token)).toMatchObject({ status: 403 });
+  });
+});
+
+describe("large files through a proxy that loses early answers", () => {
+  const SIZE = 60_000_000;
+  let server: Running;
+  let proxy: Running;
+
+  beforeAll(async () => {
+    server = await serve((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/early") return Promise.resolve(new Response("too soon", { status: 404 }));
+      if (pathname === "/auctions/upload/send") return site.POST(req);
+      return link.PUT(req, { params: Promise.resolve({ token: pathname.split("/").at(-1)! }) });
+    });
+    proxy = await startStrictProxy(server.url);
+  });
+  afterAll(async () => {
+    await proxy?.close();
+    await server?.close();
+  });
+
+  /** The same request with a known length and chunked, as curl sends a file and a pipe. */
+  async function bothWays(path: string, body: () => Iterable<Uint8Array>, length: number, options: { method?: string; headers?: Record<string, string> } = {}) {
+    const replies = [];
+    for (const known of [true, false]) {
+      const reply = await send(`${proxy.url}${path}`, { ...options, body: body(), length: known ? length : undefined });
+      expect(reply.sent, "the whole file was sent before the answer").toBe(length);
+      replies.push({ status: reply.status, body: JSON.parse(reply.text) as Record<string, unknown> });
+    }
+    return replies;
+  }
+  const refused = (path: string, options?: { method?: string; headers?: Record<string, string> }) => bothWays(path, () => zeros(SIZE), SIZE, options);
+
+  it("would lose an answer given too soon", async () => {
+    expect(await send(`${proxy.url}/early`, { body: zeros(SIZE) })).toMatchObject({ status: 502, text: "error code: 502" });
+  });
+
+  it("tell a stranger with a wrong link", async () => {
+    for (const reply of await refused(`/auctions/upload/${"A".repeat(43)}`)) {
+      expect(reply).toMatchObject({ status: 404, body: { error: "bad_link", message: expect.stringContaining("wrong, used or expired") } });
+    }
+  });
+
+  it("tell the owner of a link that Authentik is away or that access ended", async () => {
+    const { userId } = await signIn();
+    const { token } = await makeLink(userId);
+    const stale = () => pg.db.update(users).set({ membershipCheckedAt: sql`now() - interval '10 minutes'` }).where(eq(users.id, userId));
+    await stale();
+    idp.setOutage(true);
+    for (const reply of await refused(`/auctions/upload/${token}`)) expect(reply).toMatchObject({ status: 503, body: { error: "unavailable" } });
+    idp.setOutage(false);
+    idp.personas.get("member")!.groups = [];
+    expect((await refused(`/auctions/upload/${token}`))[0]).toMatchObject({ status: 403, body: { error: "forbidden" } });
+  });
+
+  it("tell the page's visitor: wrong origin, signed out, Authentik away", async () => {
+    const path = `/auctions/upload/send?market=${MARKET}`;
+    const elsewhere = { method: "POST", headers: { origin: "https://elsewhere.example.test" } };
+    for (const reply of await refused(path, elsewhere)) expect(reply).toMatchObject({ status: 403, body: { error: "forbidden" } });
+    for (const reply of await refused(path, { method: "POST", headers: { origin: BASE } })) expect(reply).toMatchObject({ status: 401, body: { error: "signed_out" } });
+    const { jar } = await signIn();
+    await pg.db.update(users).set({ membershipCheckedAt: sql`now() - interval '10 minutes'` });
+    idp.setOutage(true);
+    const signedIn = { method: "POST", headers: { origin: BASE, cookie: cookie(jar) } };
+    for (const reply of await refused(path, signedIn)) expect(reply).toMatchObject({ status: 503, body: { error: "unavailable" } });
+  });
+
+  it("tell an uploader that the site is busy", async () => {
+    const { userId } = await signIn();
+    const { token } = await makeLink(userId);
+    const slots = Array.from({ length: auctions.EXPORT_LIMITS.concurrent }, () => auctions.takeUploadSlot());
+    for (const reply of await refused(`/auctions/upload/${token}`)) expect(reply).toMatchObject({ status: 503, body: { error: "busy" } });
+    for (const release of slots) release();
+    expect(await scans()).toBe(0);
+  });
+
+  it("tell an uploader what is wrong with a file refused at its start, its middle or its end", async () => {
+    const { userId } = await signIn();
+    const good = Buffer.from(file());
+    const middle = good.indexOf('"return {') + 2000;
+    const start = (text: string) => [Buffer.from(text), ...zeros(SIZE)];
+    const packed = gzipSync(Buffer.concat([Buffer.from("AuctionatorDB = {"), Buffer.alloc(SIZE, 32)]), { level: 0 });
+    const files: [reason: string, body: Uint8Array[]][] = [
+      ["zip", start("PK\u0003\u0004")],
+      ["wrong_file", start("AuctionatorDB = {")],
+      ["wrong_file", [packed]],
+      ["wrong_version", start("AucScanData = { [\"Version\"] = 9,")],
+      ["broken", [good.subarray(0, middle), ...zeros(SIZE)]],
+      ["wrong_market", [Buffer.from(file(NOW - 3600, { key: "_Horde" }))]],
+    ];
+    for (const [reason, body] of files) {
+      const total = body.reduce((sum, b) => sum + b.length, 0);
+      for (const length of [total, undefined]) {
+        const { token } = await makeLink(userId);
+        const reply = await send(`${proxy.url}/auctions/upload/${token}`, { body, length });
+        expect(reply, reason).toMatchObject({ status: 422, sent: total });
+        expect(JSON.parse(reply.text)).toMatchObject({ status: "refused", reason });
+      }
+    }
+  }, 60_000);
+
+  it("are stored and answered, with a known length and chunked, plain and compressed", async () => {
+    const { userId } = await signIn();
+    const large = (hoursAgo: number) => {
+      const at = NOW - hoursAgo * 3600;
+      return Buffer.from(file(at, { listings: fakeMarket({ listings: 60_000, items: 3000, at: at - 110, seed: 4, sellers: true }) }));
+    };
+    const inPieces = function* (bytes: Uint8Array) {
+      for (let i = 0; i < bytes.length; i += 64 * 1024) yield bytes.subarray(i, i + 64 * 1024);
+    };
+    for (const [hoursAgo, packed, known] of [[5, false, true], [4, false, false], [3, true, true], [2, true, false]] as const) {
+      const bytes = packed ? gzipSync(large(hoursAgo)) : large(hoursAgo);
+      const { token } = await makeLink(userId);
+      const reply = await send(`${proxy.url}/auctions/upload/${token}`, { body: inPieces(bytes), length: known ? bytes.length : undefined });
+      expect(reply.status, `packed ${packed}, known length ${known}`).toBe(200);
+      expect(JSON.parse(reply.text)).toMatchObject({ status: "stored", listings: 60_000, complete: true });
+    }
+    expect(await scans()).toBe(4);
+  }, 60_000);
 });

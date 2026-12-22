@@ -13,25 +13,31 @@ const PIECE = 64 * 1024;
 
 export async function readExport(body: AsyncIterable<Uint8Array>, pacer = new Pacer()): Promise<House[]> {
   const reader = new ScanFileReader();
+  const source = capped(body);
   let textBytes = 0;
-  for await (const chunk of await unpack(body)) {
-    textBytes += chunk.length;
-    if (textBytes > EXPORT_LIMITS.textBytes) {
-      throw new ExportRefused("too_large", `The file is larger than ${EXPORT_LIMITS.textBytes / 1024 / 1024} MB.`);
+  try {
+    for await (const chunk of await unpack(source)) {
+      textBytes += chunk.length;
+      if (textBytes > EXPORT_LIMITS.textBytes) {
+        throw new ExportRefused("too_large", `The file is larger than ${EXPORT_LIMITS.textBytes / 1024 / 1024} MB.`);
+      }
+      for (let i = 0; i < chunk.length; i += PIECE) {
+        pacer.start();
+        reader.push(chunk.subarray(i, i + PIECE));
+        pacer.stop();
+        if (pacer.due) await pacer.pause();
+      }
     }
-    for (let i = 0; i < chunk.length; i += PIECE) {
-      pacer.start();
-      reader.push(chunk.subarray(i, i + PIECE));
-      pacer.stop();
-      if (pacer.due) await pacer.pause();
-    }
+    return reader.end();
+  } finally {
+    // A file refused in its first bytes leaves the source open. Not awaited: it
+    // may be waiting for the sender.
+    void source.return(undefined).catch(() => {});
   }
-  return reader.end();
 }
 
 /** The body with its size capped, decompressed if it is gzip. */
-async function unpack(body: AsyncIterable<Uint8Array>): Promise<AsyncIterable<Uint8Array>> {
-  const source = capped(body);
+async function unpack(source: AsyncGenerator<Uint8Array>): Promise<AsyncIterable<Uint8Array>> {
   // The first bytes decide; a tiny first chunk is topped up.
   let head: Uint8Array = new Uint8Array(0);
   while (head.length < 4) {
