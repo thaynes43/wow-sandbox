@@ -11,8 +11,8 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
     "test": "pnpm -r --workspace-concurrency=1 test",
-    "build": "pnpm --filter @wow/auctions-web build",
-    "dev": "node tools/dev/dev.js",
+    "build": "pnpm --filter @wow/web build",
+    "dev": "pnpm --filter @wow/dev start",
     "check:addons": "node tools/check-addons/cli.js addons"
   },
   "devDependencies": {

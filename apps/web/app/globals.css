@@ -1,0 +1,178 @@
+@import "tailwindcss";
+
+/* Design tokens. Light is the default; dark follows the OS setting. Neutrals
+   and chart series come from the dataviz reference palette (validated for both
+   modes); item quality and coin colours are stepped per mode for contrast. */
+:root {
+  color-scheme: light;
+  --page: #f3f3f0;
+  --surface: #fcfcfb;
+  --surface-2: #efeeea;
+  --border: #dddcd6;
+  --border-strong: #c7c6bf;
+  --text: #0b0b0b;
+  --text-2: #4a4945;
+  --text-3: #66655f;
+  --link: #1c5cab;
+  --button: #1c5cab;
+  --button-text: #ffffff;
+  --focus: #2a78d6;
+  --gold: #806200;
+  --silver: #5a616b;
+  --copper: #9a4a1c;
+  --q0: #666666;
+  --q1: var(--text);
+  --q2: #1b7a1b;
+  --q3: #0a5cb8;
+  --q4: #7b2fc0;
+  --q5: #b04f00;
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --grid: #e7e6e1;
+  --note-bg: #fbf0d0;
+  --note-text: #5c4300;
+  --note-border: #e9cf86;
+  --danger-text: #a12b2b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --surface-2: #242422;
+    --border: #31312d;
+    --border-strong: #46463f;
+    --text: #f0efec;
+    --text-2: #c3c2b7;
+    --text-3: #a3a297;
+    --link: #86b6ef;
+    --button: #256abf;
+    --button-text: #ffffff;
+    --focus: #5598e7;
+    --gold: #e3bf55;
+    --silver: #c4c9d0;
+    --copper: #e39468;
+    --q0: #9d9d9d;
+    --q2: #55d655;
+    --q3: #5aa9ff;
+    --q4: #c38ff6;
+    --q5: #ff9d42;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --grid: #2c2c29;
+    --note-bg: #33290b;
+    --note-text: #f2d37e;
+    --note-border: #5c4a14;
+    --danger-text: #f08a8a;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d;
+  --surface: #1a1a19;
+  --surface-2: #242422;
+  --border: #31312d;
+  --border-strong: #46463f;
+  --text: #f0efec;
+  --text-2: #c3c2b7;
+  --text-3: #a3a297;
+  --link: #86b6ef;
+  --button: #256abf;
+  --button-text: #ffffff;
+  --focus: #5598e7;
+  --gold: #e3bf55;
+  --silver: #c4c9d0;
+  --copper: #e39468;
+  --q0: #9d9d9d;
+  --q2: #55d655;
+  --q3: #5aa9ff;
+  --q4: #c38ff6;
+  --q5: #ff9d42;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --grid: #2c2c29;
+  --note-bg: #33290b;
+  --note-text: #f2d37e;
+  --note-border: #5c4a14;
+  --danger-text: #f08a8a;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-2);
+  --color-fg-3: var(--text-3);
+  --color-link: var(--link);
+  --color-button: var(--button);
+  --color-button-fg: var(--button-text);
+  --color-note: var(--note-bg);
+  --color-note-fg: var(--note-text);
+  --color-note-line: var(--note-border);
+  --color-danger: var(--danger-text);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--page);
+    color: var(--text);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--page);
+    color: var(--text);
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+  }
+
+  a {
+    color: var(--link);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .coin-g {
+    color: var(--gold);
+  }
+  .coin-s {
+    color: var(--silver);
+  }
+  .coin-c {
+    color: var(--copper);
+  }
+
+  .q0 {
+    color: var(--q0);
+  }
+  .q1 {
+    color: var(--q1);
+  }
+  .q2 {
+    color: var(--q2);
+  }
+  .q3 {
+    color: var(--q3);
+  }
+  .q4 {
+    color: var(--q4);
+  }
+  .q5,
+  .q6,
+  .q7 {
+    color: var(--q5);
+  }
+}

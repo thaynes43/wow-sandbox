@@ -397,6 +397,28 @@ importers:
 
   tools/check-addons: {}
 
+  tools/dev:
+    dependencies:
+      '@wow/auctions':
+        specifier: workspace:*
+        version: link:../../packages/auctions
+      '@wow/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@wow/fake-oidc':
+        specifier: workspace:*
+        version: link:../fake-oidc
+      embedded-postgres:
+        specifier: 16.16.0-beta.19
+        version: 16.16.0-beta.19
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+    devDependencies:
+      '@wow/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+
   tools/fake-oidc:
     dependencies:
       jose:

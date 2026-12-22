@@ -1,0 +1,20 @@
+{
+  "name": "@wow/dev",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "start": "tsx dev.ts"
+  },
+  "dependencies": {
+    "@wow/auctions": "workspace:*",
+    "@wow/db": "workspace:*",
+    "@wow/fake-oidc": "workspace:*",
+    "embedded-postgres": "16.16.0-beta.19",
+    "tsx": "4.23.15"
+  },
+  "devDependencies": {
+    "@wow/config": "workspace:*"
+  }
+}
