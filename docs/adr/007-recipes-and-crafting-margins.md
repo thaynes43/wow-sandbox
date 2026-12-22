@@ -1,6 +1,6 @@
 # ADR-007: Recipes: where they come from, and how a margin is worked out
 
-Date: 2026-12-22. Status: accepted. Builds on [ADR-001](001-monorepo-and-market-data.md), [ADR-003](003-blizzard-auction-feed.md) and [ADR-004](004-merchants-favor-planner.md). Tracker: OP1385.
+Date: 2026-12-22. Status: accepted. Builds on [ADR-001](001-monorepo-and-market-data.md), [ADR-003](003-blizzard-auction-feed.md) and [ADR-004](004-merchants-favor-planner.md). Tracker: OP1385. The planner it prepares for is [ADR-009](009-gold-planner.md); the page described here is now `/crafting/recipes`.
 
 ## Context
 

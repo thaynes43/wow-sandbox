@@ -1,20 +1,26 @@
 // The recipes and vendor goods, with no database behind them.
 import file from "./recipes.json" with { type: "json" };
-import type { ItemRow, Profession, RecipeRow, RecipeSource, SourceId } from "./types.js";
+import type { GatherRow, ItemRow, Profession, RecipeRow, RecipeSource, SourceId } from "./types.js";
 import { VENDOR_GOODS, type VendorGood } from "./vendor-goods.js";
 
 export * from "./types.js";
 export { VENDOR_GOODS, VENDOR_GOODS_CHECKED, type VendorGood } from "./vendor-goods.js";
 
 export const RECIPES: readonly RecipeRow[] = file.recipes;
+/** Every way to gather a material (ADR-009). */
+export const GATHERING: readonly GatherRow[] = file.gathering;
 export const RECIPE_SOURCES: Readonly<Record<SourceId, RecipeSource>> = file.sources;
 
 const recipesById = new Map(RECIPES.map((r) => [r.id, r]));
 const itemsById = new Map(file.items.map((i) => [i.id, i]));
+const gatheringById = new Map<number, GatherRow[]>();
+for (const g of GATHERING) gatheringById.set(g.id, [...(gatheringById.get(g.id) ?? []), g]);
 const vendorById = new Map(VENDOR_GOODS.map((v) => [v.itemId, v]));
 
 export const findRecipe = (id: number): RecipeRow | undefined => recipesById.get(id);
 export const findItem = (id: number): ItemRow | undefined => itemsById.get(id);
+/** Empty when nobody knows where it comes from. */
+export const waysToGather = (itemId: number): readonly GatherRow[] => gatheringById.get(itemId) ?? [];
 export const findVendorGood = (itemId: number): VendorGood | undefined => vendorById.get(itemId);
 
 /** Someone knows a way to learn it. The others are in the game's files and maybe not in the game. */

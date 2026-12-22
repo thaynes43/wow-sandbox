@@ -20,6 +20,6 @@ export const SECTIONS: Section[] = [
   {
     href: "/crafting",
     title: "Crafting",
-    description: "What a profession's recipes cost to make and what they sell for.",
+    description: "What to make or farm for gold with your professions, and what every recipe costs and sells for.",
   },
 ];

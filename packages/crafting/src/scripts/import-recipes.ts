@@ -7,6 +7,7 @@ import type { RecipeFile, RecipeSource, SourceId } from "../data/types.js";
 import { VENDOR_GOODS } from "../data/vendor-goods.js";
 import { readOrigins, readSkills } from "../import/att.js";
 import { buildRecipes, formatRecipeFile } from "../import/build.js";
+import { readGathering } from "../import/gathering.js";
 import { fetchAtt, fetchGameTables, findAttCommit, findBuild } from "../import/fetch.js";
 import { readGameTables } from "../import/game.js";
 import { changeReport } from "../import/report.js";
@@ -56,7 +57,9 @@ const sources: Record<SourceId, RecipeSource> = {
   },
 };
 
-const { file, refills, withoutRecord, toCheck } = buildRecipes(game, origins, readSkills(attFiles.skills), sources);
+const { file, refills, withoutRecord, toCheck } = buildRecipes(game, origins, readSkills(attFiles.skills), sources, (materials, qualityOf) =>
+  readGathering(attFiles.files, materials, qualityOf),
+);
 const before = await readFile(target, "utf8").then(
   (text) => JSON.parse(text) as RecipeFile,
   () => null,

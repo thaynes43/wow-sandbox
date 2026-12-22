@@ -1,5 +1,5 @@
 import { TRAINER_SKILLS, UNSURE_SKILLS } from "../data/checked.js";
-import { LEARN_KINDS, SKILL_MAX, type ItemRow, type LearnKind, type RecipeFile, type RecipeRow, type RecipeSource, type SourceId } from "../data/types.js";
+import { LEARN_KINDS, SKILL_MAX, type GatherRow, type ItemRow, type LearnKind, type RecipeFile, type RecipeRow, type RecipeSource, type SourceId } from "../data/types.js";
 import type { Origin } from "./att.js";
 import type { GameData } from "./game.js";
 
@@ -19,6 +19,7 @@ export function buildRecipes(
   origins: ReadonlyMap<number, Origin>,
   skills: ReadonlyMap<number, number>,
   sources: Record<SourceId, RecipeSource>,
+  gathering: (materials: ReadonlySet<number>, qualityOf: (itemId: number) => number | null) => GatherRow[] = () => [],
 ): Built {
   const recipes: RecipeRow[] = [];
   const items = new Map<number, ItemRow>();
@@ -81,16 +82,17 @@ export function buildRecipes(
   }
 
   recipes.sort((a, b) => a.profession.localeCompare(b.profession) || a.id - b.id);
+  const materials = new Set(recipes.flatMap((r) => r.materials.map(([id]) => id)));
   return {
-    file: { sources, items: [...items.values()].sort((a, b) => a.id - b.id), recipes },
+    file: { sources, items: [...items.values()].sort((a, b) => a.id - b.id), recipes, gathering: gathering(materials, (id) => items.get(id)?.quality ?? null) },
     refills,
     withoutRecord,
     toCheck,
   };
 }
 
-/** JSON with one recipe or item per line, so a review of the next import shows what changed. */
+/** JSON with one recipe, item or way to gather per line, so a review of the next import shows what changed. */
 export function formatRecipeFile(file: RecipeFile): string {
   const lines = (rows: unknown[]) => rows.map((row) => `    ${JSON.stringify(row)}`).join(",\n");
-  return `{\n  "sources": ${JSON.stringify(file.sources, null, 2).replaceAll("\n", "\n  ")},\n  "items": [\n${lines(file.items)}\n  ],\n  "recipes": [\n${lines(file.recipes)}\n  ]\n}\n`;
+  return `{\n  "sources": ${JSON.stringify(file.sources, null, 2).replaceAll("\n", "\n  ")},\n  "items": [\n${lines(file.items)}\n  ],\n  "recipes": [\n${lines(file.recipes)}\n  ],\n  "gathering": [\n${lines(file.gathering)}\n  ]\n}\n`;
 }

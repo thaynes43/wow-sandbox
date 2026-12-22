@@ -6,6 +6,8 @@ export * from "./queries.js";
 export * from "./blizzard-queries.js";
 export * from "./price-levels.js";
 export * from "./listing-counts.js";
+export * from "./usual-prices.js";
+export * from "./item-names.js";
 export * from "./details.js";
 export * from "./item-details.js";
 export * from "./browse/query.js";

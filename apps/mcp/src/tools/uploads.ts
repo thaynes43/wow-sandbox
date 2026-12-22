@@ -35,7 +35,7 @@ export const NO_UPLOAD_SCOPE =
 
 const LINK_WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 
-function caller(authInfo: AuthInfo | undefined): { userId: string; scopes: string[] } | null {
+export function caller(authInfo: AuthInfo | undefined): { userId: string; scopes: string[] } | null {
   const user = authInfo?.extra?.user as McpUser | undefined;
   return authInfo && user ? { userId: user.userId, scopes: authInfo.scopes } : null;
 }

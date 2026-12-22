@@ -15,7 +15,8 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/auctions/items/<id>/details` | What an item does, as JSON for the item card ([ADR-005](../docs/adr/005-item-details.md)); signed-in people only |
 | `/auctions/upload` | Send an Auctioneer scan, see and take back your own ([ADR-008](../docs/adr/008-export-uploads-and-records.md)). `/auctions/upload/send` takes the page's file, `/auctions/upload/<token>` an agent's one-time link (`GET` only asks whether it works). A new answer to a request with a file goes through `answerWhenSent` |
 | `/favor` | Pick Merchant's Favor rewards, get what to buy, fill and hand in ([ADR-004](../docs/adr/004-merchants-favor-planner.md)). The choice is in the URL |
-| `/crafting` | A profession's recipes with material cost, selling price and margin ([ADR-007](../docs/adr/007-recipes-and-crafting-margins.md)). The choice is in the URL |
+| `/crafting` | Ways to make gold with the viewer's saved professions: farm everything, farm some, or buy everything ([ADR-009](../docs/adr/009-gold-planner.md)) |
+| `/crafting/recipes` | A profession's recipes with material cost, selling price and margin ([ADR-007](../docs/adr/007-recipes-and-crafting-margins.md)). The choice is in the URL |
 | `/api/auth/*` | Better Auth (the Authentik callback is `/api/auth/callback/authentik`) |
 | `/oauth/*`, `/.well-known/*` | The authorization server MCP clients sign in through |
 | `/api/health` | Liveness |
@@ -34,11 +35,14 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | `auctions_get_item_price` | An item's latest prices per variant in one market, and its tooltip |
 | `auctions_get_item_history` | Per-scan history of one variant, at most 200 points and 365 days |
 | `auctions_get_item_records` | A variant's all-time low and high from uploaded full scans, with dates |
-| `auctions_create_upload_link` | A one-time link to send an Auctioneer export to. Needs the `upload` scope; the only tool that is not read-only |
+| `auctions_create_upload_link` | A one-time link to send an Auctioneer export to. Needs the `upload` scope |
 | `auctions_get_upload` | What became of the caller's own uploads, at most 20 |
 | `favor_list_rewards` | What Merchant's Favor buys and what it does, with cost, needs, materials and sources, at most 100 |
 | `favor_list_crates` | The Waylaid Crates, what fills them and what they give |
 | `favor_plan` | The same plan as the page: what to buy, fill and hand in for chosen rewards |
+| `crafting_recommend` | Ways to make gold with trade skills, best first, at most 10 a list, with every material and where to get it |
+| `crafting_get_my_professions` | The caller's own saved professions and recipes |
+| `crafting_set_my_professions` | Saves them. Needs the `professions` scope |
 | `crafting_list_professions` | The professions, how many recipes each has, and the recipe data's sources |
 | `crafting_search_recipes` | Recipes by words, profession and skill, at most 50 |
 | `crafting_margins` | A profession's recipes with cost, selling price and margin, at most 50 a call |

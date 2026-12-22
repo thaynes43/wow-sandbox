@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { seedSampleData } from "@wow/auctions";
+import { DEFAULT_MARKET_SLUG, seedSampleData } from "@wow/auctions";
 import { writeMadeUpDetails, writeMadeUpMarket } from "@wow/auctions/testing/market";
 import { startTestPostgres } from "@wow/db/testing";
 import { defaultPersonas, startFakeOidc } from "@wow/fake-oidc";
+import { writeMadeUpCraftingPrices } from "./crafting-prices.js";
 import { storeMadeUpDetails } from "./item-details.js";
 
 // `pnpm dev`: the whole site on this machine with nothing real in it. A
@@ -28,7 +29,8 @@ const CLIENT = { clientId: "wowforever-dev", clientSecret: randomBytes(16).toStr
 const pg = await startTestPostgres();
 const seeded = await seedSampleData(pg.db);
 const details = await storeMadeUpDetails(pg.db);
-console.log(`[dev] postgres ready, sample data: ${seeded.scans} scans, made-up details for ${details} items`);
+const priced = await writeMadeUpCraftingPrices(pg.db, DEFAULT_MARKET_SLUG);
+console.log(`[dev] postgres ready, sample data: ${seeded.scans} scans, made-up details for ${details} items, made-up prices for ${priced} crafting items`);
 
 if (process.env.DEV_AUCTIONS === "full") {
   const market = await writeMadeUpMarket(pg.db);

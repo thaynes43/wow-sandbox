@@ -16,6 +16,7 @@ import {
   searchRecipes,
   SKILL_MAX,
   VENDOR_GOODS_CHECKED,
+  waysToGather,
   type Material,
   type PricedCraft,
   type RecipeRow,
@@ -30,9 +31,9 @@ export const CRAFTING_TOOL_LIMITS = { recipesMax: 50, recipesDefault: 25, margin
 
 const PRICE_NOTE = `Asking prices in copper (1g = 100s = 10000c), not sales. Materials are priced for the whole amount, up the listings; the sale is the lowest asking price less the ${AUCTION_CUT_PERCENT}% auction house cut. The deposit is not included: it comes back when the item sells. Prices from source blizzard are Blizzard's data.`;
 
-const profession = z.enum(PROFESSIONS);
-const skill = z.number().int().min(1).max(SKILL_MAX);
-const market = z
+export const profession = z.enum(PROFESSIONS);
+export const skill = z.number().int().min(1).max(SKILL_MAX);
+export const market = z
   .string()
   .regex(/^[a-z0-9-]{1,64}$/)
   .optional()
@@ -46,7 +47,7 @@ const REASONS: Record<NonNullable<PricedCraft["noMargin"]>, string> = {
   missing_material: "A material has no price.",
 };
 
-const itemView = (id: number) => ({ itemId: id, name: findItem(id)?.name ?? `Item ${id}` });
+export const itemView = (id: number) => ({ itemId: id, name: findItem(id)?.name ?? `Item ${id}` });
 
 function recipeView(r: RecipeRow) {
   return {
@@ -70,9 +71,10 @@ function recipeView(r: RecipeRow) {
   };
 }
 
-function materialView(m: Material): Record<string, unknown> {
+export function materialView(m: Material): Record<string, unknown> {
   const base = { itemId: m.itemId, name: m.name, quantity: m.quantity, how: m.how, cost: money(m.cost) };
   if (m.how === "missing") return { ...base, listed: m.listed, ...(m.binds ? { cannotBeTraded: true } : {}) };
+  if (m.how === "gather") return { ...base, by: waysToGather(m.itemId).filter((w) => !w.rare && !w.where).map(({ by, skill: needs }) => ({ by, skill: needs ?? "not known" })), wouldSellFor: money(m.worth) };
   if (m.how === "make") {
     return { ...base, recipeId: m.recipe.id, profession: m.recipe.profession, skill: m.recipe.skill, crafts: m.crafts, ...(m.leftOver > 0 ? { leftOver: m.leftOver } : {}), materials: m.materials.map(materialView) };
   }
@@ -94,7 +96,7 @@ function craftView(c: PricedCraft) {
   };
 }
 
-const aboutPrices = (priced: { asOf: Date | null; sources: string[] }) => ({
+export const aboutPrices = (priced: { asOf: Date | null; sources: string[] }) => ({
   note: PRICE_NOTE,
   cutPercent: AUCTION_CUT_PERCENT,
   priceSources: priced.sources,
