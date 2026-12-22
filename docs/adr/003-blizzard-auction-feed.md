@@ -30,9 +30,12 @@ Checked against the live API with the owner's key on 2026-12-22; the counts are 
 9. **Readers use the live views.** `live_api_snapshots`, `live_api_item_prices`, `live_api_item_names` and `live_api_price_levels` hide expired rows before the purge runs. Pages and MCP tools name Blizzard as the source of its prices, keep them apart from scans, and show Blizzard's time for the data (`Last-Modified`), not the fetch time.
 10. **Only the feed holds the key.** The `feed` role reads `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`, trims them (a stray space in a pasted value makes Blizzard refuse it), and never logs them, the token or a header.
 11. **A lasting drop is accepted once the baseline is stale** (2026-12-22). Only an accepted snapshot replaces the last good one. So without a way out, a real fall below `FEED_MIN_RATIO` (a long maintenance, say) would be refused against the same old snapshot every hour, and the site would show old prices until they expired.
-    - The ratio is checked only while the last good snapshot is less than `FEED_RATIO_GRACE_HOURS` (default 3, at least 1) older than the new data. Both ages are in Blizzard's own time: the older `Last-Modified` of a snapshot's two endpoints, or the fetch time when a header is missing.
+    - The ratio is checked only while the last good snapshot is less than `FEED_RATIO_GRACE_HOURS` (default 3, at least 1) older than the new data.
+    - The gap is measured on the endpoint that dropped (auctions or commodities), comparing its `Last-Modified` with the last good snapshot's. A header that stops moving on the other endpoint therefore cannot hold a real drop back.
+    - The fetch times stand in for a missing header.
+    - A `Last-Modified` more than 10 minutes ahead of the fetch time is not trusted: it is logged (`feed.bad_last_modified`), not stored, and the fetch time is used instead. A false future header can therefore neither skip the check nor stall later `If-Modified-Since` requests.
     - With hourly updates, a single bad response is refused, and the next normal update is accepted as usual.
-    - A drop that persists through every update for three hours is accepted. The run logs `feed.ratio_override` with both counts and both data times, and the accepted snapshot becomes the new baseline.
+    - A drop that persists through every update for three hours is accepted. The run logs `feed.ratio_override` with the endpoints, both counts and both data times, and the accepted snapshot becomes the new baseline.
     - The absolute minimums and the malformed and multi-bonus checks always apply.
     - The rule needs no stored state beyond the last good snapshot, so every run, a new process, applies it the same way.
     - The cost: when the baseline is already stale for another reason (Blizzard or this feed down for three hours), the first response after it is not compared with anything. If it is bad, it shows for one hour, until the next update replaces it.

@@ -323,6 +323,46 @@ describe("a real, lasting drop", () => {
     expect((await snapshots()).map((s) => s.auctions)).toEqual([3000]);
   });
 
+  it("measures the endpoint that dropped, so a stuck header on the other cannot hold a real drop back", async () => {
+    state.lastModified = at(10);
+    state.commoditiesLastModified = at(10); // never moves again
+    await run();
+    state.auctions = makeAuctions(1200);
+    for (const hour of [11, 12]) {
+      state.lastModified = at(hour);
+      expect((await run()).ok, `${hour}:15`).toBe(false);
+    }
+    state.lastModified = at(13);
+    events = [];
+    expect((await run()).ok).toBe(true);
+    expect(events.find((e) => e.event === "feed.ratio_override")?.fields).toMatchObject({ endpoints: ["auctions"], hoursApart: 3 });
+  });
+
+  it("does not trust a Last-Modified ahead of the clock: no way out, and no stalled If-Modified-Since", async () => {
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    const future = new Date(Date.now() + 2 * 365 * 24 * 3_600_000);
+    state.lastModified = hourAgo.toUTCString();
+    await run();
+
+    // A bad response claiming to be from two years ahead is still compared with the last good data.
+    state.lastModified = future.toUTCString();
+    state.auctions = makeAuctions(1200);
+    const bad = await run();
+    expect(bad.outcomes[0]!.error).toMatch(/only 1200 auctions against 3000/);
+    expect(events.some((e) => e.event === "feed.bad_last_modified")).toBe(true);
+
+    // A normal response with that header is kept, but the header is not stored,
+    // so the next run asks without If-Modified-Since instead of getting 304 for years.
+    state.auctions = makeAuctions(3000);
+    expect((await run()).ok).toBe(true);
+    const meta = await pg.db.execute(sql`SELECT auctions_modified_at FROM auctions.api_snapshots ORDER BY id DESC LIMIT 1`);
+    expect(meta.rows[0]!.auctions_modified_at).toBeNull();
+    state.requests = [];
+    await run();
+    const houseAsk = state.requests.find((r) => r.path === `/data/wow/ruleset/2/auctions/${HOUSE}`)!;
+    expect(houseAsk.ifModifiedSince).toBeNull();
+  });
+
   it("waits longer when the grace period is longer", async () => {
     state.lastModified = at(10);
     await run();
