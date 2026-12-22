@@ -282,10 +282,14 @@ async function lookUpWithinBudget(opts: RunOptions, snapshotIds: readonly number
     (limit: number) => wantedNeedingLookup(db, wantedItems, limit),
     (limit: number) => listedNeedingLookup(db, snapshotIds, limit),
   ];
-  const total = { asked: 0, found: 0, failed: 0 };
+  const total = { asked: 0, found: 0 };
+  // A failed lookup stores nothing, so a later pass would offer the item again. It waits for the next run.
+  const failed = new Set<number>();
   let stoppedBy: string | null = null;
   for (const pass of passes) {
-    const ids = await pass(config.nameBudget - total.asked);
+    const left = config.nameBudget - total.asked - failed.size;
+    if (left <= 0) break;
+    const ids = (await pass(left + failed.size)).filter((id) => !failed.has(id)).slice(0, left);
     // Items are the same in every market of a region, and their names are always asked for in English.
     const result = await lookUpItems(client, config.markets[0]!.region, ids, {
       pauseMs: config.namePauseMs,
@@ -295,10 +299,10 @@ async function lookUpWithinBudget(opts: RunOptions, snapshotIds: readonly number
     });
     total.asked += result.asked;
     total.found += result.found;
-    total.failed += result.failed;
+    for (const id of result.failed) failed.add(id);
     if ((stoppedBy = result.stoppedBy)) break;
   }
-  if (total.asked + total.failed > 0 || stoppedBy) log("feed.names", { ...total, ...(stoppedBy ? { stoppedBy } : {}) });
+  if (total.asked + failed.size > 0 || stoppedBy) log("feed.names", { ...total, failed: failed.size, ...(stoppedBy ? { stoppedBy } : {}) });
 }
 
 /**

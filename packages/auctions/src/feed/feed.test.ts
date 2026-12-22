@@ -551,10 +551,18 @@ describe("item details", () => {
   });
 
   it("wait for the next run when one lookup fails, and stop when Blizzard keeps failing or refuses", async () => {
-    state.itemErrors = { 901000: 500 };
-    await run({ nameBudget: 1000 }, { wantedItems: [901000, 901001] });
-    expect(askedItems()).toContain(900001);
+    // One wanted item and one that is wanted and listed fail. Each is asked for once, and both count towards the budget.
+    state.itemErrors = { 901000: 500, 900001: 500 };
+    await run({ nameBudget: 5 }, { wantedItems: [901000, 900001, 901001] });
+    expect(askedItems()).toEqual([901000, 900001, 901001, 900002, 900003]);
+    expect(events.find((e) => e.event === "feed.names")?.fields).toEqual({ asked: 3, found: 1, failed: 2 });
     expect(await findItemDetails(pg.db, 901000)).toEqual({ status: "not_yet" });
+
+    // The next run asks again.
+    state.requests = [];
+    state.itemErrors = {};
+    await run({ nameBudget: 2 }, { wantedItems: [901000, 900001, 901001] });
+    expect(askedItems()).toEqual([901000, 900001]);
 
     await pg.db.execute(sql`TRUNCATE auctions.api_item_names`);
     state.requests = [];

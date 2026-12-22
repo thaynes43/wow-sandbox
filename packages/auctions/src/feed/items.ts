@@ -28,8 +28,8 @@ export function parseItem(itemId: number, body: unknown): ItemResult {
 export interface LookupResult {
   asked: number;
   found: number;
-  /** Items left for the next run because their lookup failed. */
-  failed: number;
+  /** Ids whose lookup failed. They wait for the next run. */
+  failed: number[];
   /** Why it ended early: Blizzard's error, or "time". The rest wait for the next run. */
   stoppedBy: string | null;
 }
@@ -46,7 +46,7 @@ export async function lookUpItems(
   ids: readonly number[],
   options: { pauseMs: number; until: Date; now: () => Date; store: (items: ItemResult[]) => Promise<void> },
 ): Promise<LookupResult> {
-  const result: LookupResult = { asked: 0, found: 0, failed: 0, stoppedBy: null };
+  const result: LookupResult = { asked: 0, found: 0, failed: [], stoppedBy: null };
   let failuresInARow = 0;
   let batch: ItemResult[] = [];
   const flush = async () => {
@@ -67,7 +67,7 @@ export async function lookUpItems(
       if (item.found) result.found++;
       failuresInARow = 0;
     } catch (error) {
-      result.failed++;
+      result.failed.push(itemId);
       const refused = error instanceof BlizzardError && REFUSED.includes(error.status ?? 0);
       if (refused || ++failuresInARow >= MAX_FAILURES_IN_A_ROW) {
         result.stoppedBy = error instanceof Error ? error.message : String(error);
