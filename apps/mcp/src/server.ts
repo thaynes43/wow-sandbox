@@ -5,14 +5,15 @@ import { registerAuctionBrowseTool } from "./tools/auction-browse.js";
 import { registerAuctionTools } from "./tools/auctions.js";
 import { registerCraftingTools } from "./tools/crafting.js";
 import { registerFavorTools } from "./tools/favor.js";
+import { registerGoldTools } from "./tools/gold.js";
 import { registerUploadTools } from "./tools/uploads.js";
 
 // One MCP server for the whole site. Each tool family registers itself here
 // and prefixes its tool names with its section (auctions_, favor_ and crafting_ today).
 
 export const INSTRUCTIONS = [
-  `Tools for ${SITE_NAME}, a site for a small group of World of Warcraft Forever players. All of them only read, except auctions_create_upload_link, which prepares an upload of the user's own auction house scan.`,
-  "Tool names start with their section: auctions_ tools cover auction house prices, favor_ tools cover Merchant's Favor: its rewards, the crates that earn it, and what to buy to fill them. crafting_ tools cover trade skills: recipes, what they cost to make and what the result sells for.",
+  `Tools for ${SITE_NAME}, a site for a small group of World of Warcraft Forever players. All of them only read, except auctions_create_upload_link, which prepares an upload of the user's own auction house scan, and crafting_set_my_professions, which saves the user's own professions.`,
+  "Tool names start with their section: auctions_ tools cover auction house prices, favor_ tools cover Merchant's Favor: its rewards, the crates that earn it, and what to buy to fill them. crafting_ tools cover trade skills: ways to make gold with the user's professions (start with crafting_recommend), recipes, what they cost to make and what the result sells for.",
   "A market is a region, a ruleset and a faction. Prices are asking prices in copper (1g = 100s = 10000c), not sale prices. Each price names its source: Blizzard's auction API (say \"Source: Blizzard\" when you show it; up to 30 days of history) or uploaded scans (history has gaps when nobody scanned). All-time records come from uploaded scans only.",
   "Results marked sampleData are made up and must not be presented as real prices.",
 ].join(" ");
@@ -24,5 +25,6 @@ export function createMcpServer(db: Database): McpServer {
   registerUploadTools(server, db);
   registerFavorTools(server, db);
   registerCraftingTools(server, db);
+  registerGoldTools(server, db);
   return server;
 }

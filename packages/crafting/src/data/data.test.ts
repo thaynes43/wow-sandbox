@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { REWARDS } from "@wow/favor/data";
-import { canBeLearned, findItem, findRecipe, LEARN_KINDS, PROFESSIONS, RECIPE_SOURCES, RECIPES, SKILL_MAX, VENDOR_GOODS } from "./index.js";
+import { canBeLearned, findItem, findRecipe, GATHER_KINDS, GATHERING, LEARN_KINDS, PROFESSIONS, RECIPE_SOURCES, RECIPES, SKILL_MAX, VENDOR_GOODS, waysToGather } from "./index.js";
 import { TRAINER_SKILLS, UNSURE_SKILLS } from "./checked.js";
 
 const label = (r: { name: string; id: number }) => `${r.name} (${r.id})`;
@@ -97,6 +97,58 @@ describe("recipes.json", () => {
     expect(recipe).toMatchObject({ name, profession });
     expect(Object.fromEntries(recipe.materials.map(([item, n]) => [findItem(item)!.name, n]))).toEqual(Object.fromEntries(materials));
     if (count !== null) expect(recipe.count).toBe(count);
+  });
+});
+
+describe("where materials come from", () => {
+  const by = (name: string) => {
+    const id = RECIPES.flatMap((r) => r.materials.map(([m]) => m)).find((m) => findItem(m)!.name === name)!;
+    return waysToGather(id).map(({ id: _, ...way }) => way);
+  };
+
+  it("is one row per material and way, for materials only", () => {
+    const materials = new Set(RECIPES.flatMap((r) => r.materials.map(([id]) => id)));
+    expect(new Set(GATHERING.map((g) => `${g.id} ${g.by}`)).size).toBe(GATHERING.length);
+    for (const g of GATHERING) {
+      expect(materials, String(g.id)).toContain(g.id);
+      expect(GATHER_KINDS).toContain(g.by);
+      if (g.skill !== undefined) expect(g.skill, findItem(g.id)!.name).toBeGreaterThanOrEqual(1);
+    }
+    // Nodes state a skill, the others do not.
+    expect(GATHERING.filter((g) => g.skill !== undefined && g.by !== "Herbalism" && g.by !== "Mining")).toEqual([]);
+  });
+
+  // Every skill WoW-Professions' Forever guides for Herbalism and Mining state (2026-12-22).
+  it("asks for the skill the guides give", () => {
+    const guide = {
+      Herbalism: { Earthroot: 15, Stranglekelp: 85, Kingsblood: 125, Liferoot: 150, "Khadgar's Whisker": 185, "Ghost Mushroom": 245, "Golden Sansam": 260, "Mountain Silversage": 280, Plaguebloom: 285 },
+      Mining: { "Tin Ore": 65, "Silver Ore": 75, "Iron Ore": 125, "Gold Ore": 155, "Mithril Ore": 175, "Truesilver Ore": 230, "Thorium Ore": 245, "Arcane Crystal": 275 },
+    };
+    for (const [skill, items] of Object.entries(guide)) for (const [name, needs] of Object.entries(items)) expect(by(name), name).toContainEqual(expect.objectContaining({ by: skill, skill: needs }));
+  });
+
+  it.each([
+    ["Peacebloom", [{ by: "Herbalism", skill: 1 }]],
+    ["Dreamfoil", [{ by: "Herbalism", skill: 270 }]],
+    ["Black Lotus", [{ by: "Herbalism", skill: 250, rare: true }]],
+    ["Copper Ore", [{ by: "Mining", skill: 1 }]],
+    ["Thorium Ore", [{ by: "Mining", skill: 245 }]],
+    ["Arcane Crystal", [{ by: "Mining", skill: 275, rare: true }]],
+    ["Truesilver Ore", [{ by: "Mining", skill: 230, rare: true }]],
+    ["Heavy Leather", [{ by: "Skinning" }]],
+    ["Heavy Hide", [{ by: "Skinning", rare: true }]],
+    ["Scale of Onyxia", [{ by: "Skinning", rare: true, where: "dungeon" }]],
+    ["Stonescale Eel", [{ by: "Fishing" }]],
+    ["Raw Winter Squid", [{ by: "Fishing", where: "season" }]],
+    ["Illusion Dust", [{ by: "Enchanting" }]],
+    ["Large Brilliant Shard", [{ by: "Enchanting", rare: true }]],
+    ["Runecloth", [{ by: "Loot" }]],
+    ["Righteous Orb", [{ by: "Loot", rare: true }]],
+    ["Copper Bar", []],
+    ["Bolt of Runecloth", []],
+    ["Coarse Gorilla Hair", []],
+  ] as const)("%s", (name, ways) => {
+    expect(by(name)).toEqual(ways);
   });
 });
 

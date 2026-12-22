@@ -14,6 +14,9 @@ export const PROFESSIONS = [
 ] as const;
 export type Profession = (typeof PROFESSIONS)[number];
 
+/** Everyone can have these besides two others (allthings.how and Warcraft Tavern on Forever, 2026-12-22). */
+export const SECONDARY_PROFESSIONS = ["Cooking", "First Aid", "Fishing"] as const satisfies readonly Profession[];
+
 /** The game's skill cap (character level cap 60). */
 export const SKILL_MAX = 300;
 
@@ -79,8 +82,25 @@ export interface ItemRow {
   binds?: true;
 }
 
+/** Who gathers it: a gathering profession, an enchanter who breaks down gear, or anyone who loots it. */
+export const GATHER_KINDS = ["Herbalism", "Mining", "Skinning", "Fishing", "Enchanting", "Loot"] as const;
+export type GatherKind = (typeof GATHER_KINDS)[number];
+
+/** One way to gather a material (ADR-009). Without a row, nobody knows where it comes from. */
+export interface GatherRow {
+  id: number;
+  by: GatherKind;
+  /** The lowest skill that gets it, where the source says. */
+  skill?: number;
+  /** Turns up now and then; nobody collects a stack of it. */
+  rare?: true;
+  /** Only in dungeons and raids, or only part of the year. */
+  where?: "dungeon" | "season";
+}
+
 export interface RecipeFile {
   sources: Record<SourceId, RecipeSource>;
   items: ItemRow[];
   recipes: RecipeRow[];
+  gathering: GatherRow[];
 }

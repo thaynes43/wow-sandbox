@@ -1,4 +1,4 @@
-import { getLatestListingCounts, getLatestPriceLevels, PRICE_LEVEL_LIMITS, type ItemPriceLevels } from "@wow/auctions";
+import { getLatestListingCounts, getLatestPriceLevels, getUsualPrices, PRICE_LEVEL_LIMITS, type ItemPriceLevels } from "@wow/auctions";
 import type { Database } from "@wow/db";
 import { createCalculator, pricedItems, sortCrafts, type CraftPrices, type PricedCraft, type SortKey } from "./calculate.js";
 import { canBeLearned, recipesOf, SKILL_MAX, type Profession, type RecipeRow } from "./data/index.js";
@@ -21,20 +21,24 @@ export interface ProfessionRequest {
 }
 
 /**
- * Price levels and auction counts of any number of items. All of it is read as
- * of one moment, so a feed run in between cannot mix two snapshots.
+ * Price levels and auction counts of any number of items, and on request what
+ * each usually asks. All of it is read as of one moment, so a feed run in
+ * between cannot mix two snapshots.
  */
-export async function readPrices(db: Pick<Database, "transaction">, marketId: number, itemIds: number[]): Promise<CraftPrices> {
+export async function readPrices(db: Pick<Database, "transaction">, marketId: number, itemIds: number[], { usual: withUsual = false } = {}): Promise<CraftPrices> {
   return db.transaction(
     async (tx) => {
       const levels: ItemPriceLevels[] = [];
       const auctions = new Map<number, number>();
+      const usual = new Map<number, number>();
       for (let i = 0; i < itemIds.length; i += PRICE_LEVEL_LIMITS.itemIds) {
         const batch = { marketId, itemIds: itemIds.slice(i, i + PRICE_LEVEL_LIMITS.itemIds) };
-        levels.push(...(await getLatestPriceLevels(tx, batch)));
+        const found = await getLatestPriceLevels(tx, batch);
+        levels.push(...found);
         for (const c of await getLatestListingCounts(tx, batch)) if (c.suffixId === 0) auctions.set(c.itemId, c.auctions);
+        if (withUsual && found[0]) for (const [id, price] of await getUsualPrices(tx, { ...batch, source: found[0].source })) usual.set(id, price);
       }
-      return { levels, auctions };
+      return { levels, auctions, ...(withUsual ? { usual } : {}) };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -58,8 +62,12 @@ export async function priceRecipes(
 ): Promise<PricedCrafts> {
   const prices = await readPrices(db, marketId, pricedItems(recipes, options));
   const calculator = createCalculator(prices, options);
+  return { crafts: recipes.map((r) => calculator.price(r, options.crafts)), ...originOf(prices) };
+}
+
+/** Whose prices these are, and how old the oldest is. */
+export function originOf(prices: CraftPrices): Pick<PricedCrafts, "asOf" | "sources"> {
   return {
-    crafts: recipes.map((r) => calculator.price(r, options.crafts)),
     asOf: prices.levels.reduce<Date | null>((oldest, l) => (!oldest || l.asOf < oldest ? l.asOf : oldest), null),
     sources: [...new Set(prices.levels.map((l) => l.source))],
   };

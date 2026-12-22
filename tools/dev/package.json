@@ -9,9 +9,11 @@
   },
   "dependencies": {
     "@wow/auctions": "workspace:*",
+    "@wow/crafting": "workspace:*",
     "@wow/db": "workspace:*",
     "@wow/fake-oidc": "workspace:*",
     "@wow/favor": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "embedded-postgres": "16.16.0-beta.19",
     "tsx": "4.23.15"
   },

@@ -21,13 +21,13 @@ export function Picker({ choice, market, children }: { choice: Choice; market: s
     const data = new FormData(form.current!);
     const text = (name: string) => (typeof data.get(name) === "string" ? (data.get(name) as string) : undefined);
     const next = parseChoice({ p: text("p"), skill: text("skill"), own: text("own"), sort: choice.sort });
-    startTransition(() => router.push(`/crafting${choiceQuery(next, market)}`, { scroll: false }));
+    startTransition(() => router.push(`/crafting/recipes${choiceQuery(next, market)}`, { scroll: false }));
   }
 
   return (
     <div className="space-y-4">
       {/* A new choice from a link redraws the fields, so their defaults follow the URL. */}
-      <form key={`${choice.profession}:${choice.skill}:${choice.ownOnly}`} ref={form} method="get" action="/crafting" onSubmit={show} className="flex flex-wrap items-end gap-x-3 gap-y-3">
+      <form key={`${choice.profession}:${choice.skill}:${choice.ownOnly}`} ref={form} method="get" action="/crafting/recipes" onSubmit={show} className="flex flex-wrap items-end gap-x-3 gap-y-3">
         <input type="hidden" name="m" value={market} />
         {choice.sort !== "margin" ? <input type="hidden" name="sort" value={choice.sort} /> : null}
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-fg-2 sm:flex-none">

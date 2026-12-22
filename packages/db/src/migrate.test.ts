@@ -24,15 +24,16 @@ describe("migrate", () => {
       "0005_item_details.sql",
       "0006_auction_browser.sql",
       "0008_export_uploads.sql",
+      "0009_crafting_professions.sql",
     ]);
     const second = await migrate(pg.url);
     expect(second.applied).toEqual([]);
   });
 
-  it("keeps auction tables in their own schema", async () => {
+  it("keeps each section's tables in its own schema", async () => {
     const rows = await pg.db.execute(sql`
       SELECT table_schema, table_name FROM information_schema.tables
-       WHERE table_schema IN ('public', 'auctions') AND table_type = 'BASE TABLE'
+       WHERE table_schema IN ('public', 'auctions', 'crafting') AND table_type = 'BASE TABLE'
        ORDER BY 1, 2`);
     const bySchema = (schema: string) => rows.rows.filter((r) => r.table_schema === schema).map((r) => r.table_name);
     expect(bySchema("auctions")).toEqual([
@@ -50,6 +51,7 @@ describe("migrate", () => {
       "scans",
       "uploads",
     ]);
-    expect(bySchema("public").some((name) => String(name).includes("scan"))).toBe(false);
+    expect(bySchema("crafting")).toEqual(["known_recipes", "professions"]);
+    expect(bySchema("public").some((name) => /scan|profession|recipe/.test(String(name)))).toBe(false);
   });
 });

@@ -3,9 +3,10 @@ import type { RecipeSource, SourceId } from "../data/types.js";
 import { readOrigins, readSkills } from "./att.js";
 import { buildRecipes, formatRecipeFile } from "./build.js";
 import { parseCsv } from "./csv.js";
+import { readGathering } from "./gathering.js";
 import { countOf, readGameTables, type GameTables } from "./game.js";
 import { parseCategories, parseLuaValue } from "./lua.js";
-import { changeReport, compareRecipes } from "./report.js";
+import { changeReport, compareRecipes, gatheringChanges } from "./report.js";
 
 // The import on small made-up tables in the shape of the real ones.
 
@@ -219,7 +220,65 @@ describe("the next import", () => {
     expect(changeReport(before, before)).toContain("No recipe changed.");
   });
 
+  it("says what changed about where materials come from", () => {
+    const file = build().file;
+    const before = { ...file, gathering: [{ id: 104, by: "Mining" as const, skill: 65 }, { id: 102, by: "Loot" as const }] };
+    const after = { ...file, gathering: [{ id: 104, by: "Mining" as const, skill: 70, rare: true as const }] };
+    expect(gatheringChanges(before, after)).toEqual(["Test Ore (104), Mining: skill 65 -> skill 70, rare true", "Test Flux (102), Loot: plain -> none"]);
+    expect(changeReport(before, after)).toContain("### Where materials come from: 2");
+    expect(gatheringChanges(before, before)).toEqual([]);
+  });
+
   it("reads the skill list", () => {
     expect([...readSkills("for a in pairs({\n\t[2329] = 15,\t-- Elixir\n\t[3170] = 15,\n})")]).toEqual([[2329, 15], [3170, 15]]);
+  });
+});
+
+describe("where materials come from", () => {
+  const GATHERED = `
+categories.Professions=
+h(-44,{g={prof(182,{h(-647,{g={
+o(1,{sym={{"gather","itemID",11,12}}}),
+o(2,{learnedAt=70,sym={{"gather","itemID",13,12}},description="Weed is a rare spawn."}),
+o(3,{learnedAt=50,sym={{"gather","itemID",12}}}),
+o(4,{awp=16001,sym={{"gather","itemID",14}}})}})})}});
+categories.Craftables=
+h(-23,{g={prof(182,{ah(2366,{g={i(11),i(12),i(14)}}),flt(50,{i(15)})}),prof(186,{ah(2656,{i(16)}),sp(2575,{i(17,{description="The droprate is low."})})}),
+prof(356,{i(18),flt(50,{i(15)})}),prof(333,{ah(13262,{g={i(19,{description="From all rare (blue) quality gear."}),i(20,{description="From uncommon gear."})}})})}});
+categories.WorldDrops=
+h(-698,{flt(56,{i(21),i(22,{g={i(23)}})}),flt(1,{i(24)})});
+categories.Instances=
+h(-75,{inst(1,{h(-63,{i(25)}),prof(393,{i(26)})})});
+categories.Zones=
+h(-732,{m(1,{h(-63,{i(25),i(27)}),h(-58,{n(5,{i(28)})}),h(-45,{q(6,{g={i(29)}})})})});
+categories.Holidays=
+h(-36,{h(-587,{i(30)})});
+end)`;
+  const ids = Array.from({ length: 20 }, (_, i) => i + 11);
+  const read = (quality: (id: number) => number | null = () => 1) => Object.fromEntries(readGathering([GATHERED], new Set(ids), quality).map(({ id, ...way }) => [id, way]));
+
+  it("reads nodes with their lowest stated skill, and says nothing where a new node states none", () => {
+    expect(read()).toMatchObject({ 11: { by: "Herbalism", skill: 1 }, 12: { by: "Herbalism", skill: 1 }, 13: { by: "Herbalism", skill: 70, rare: true } });
+    expect(read()[14]).toEqual({ by: "Herbalism" });
+  });
+
+  it("takes a profession's own gathering list, not what it crafts or finds in chests", () => {
+    expect(read()[15]).toBeUndefined();
+    expect(read()[16]).toBeUndefined();
+    expect(read()).toMatchObject({ 17: { by: "Mining", rare: true }, 18: { by: "Fishing" }, 19: { by: "Enchanting", rare: true }, 20: { by: "Enchanting" } });
+    expect(read()[20]).toEqual({ by: "Enchanting" });
+  });
+
+  it("takes drops, and not what vendors, quests or a gear list give", () => {
+    expect(read()).toMatchObject({ 21: { by: "Loot" }, 23: { by: "Loot" }, 26: { by: "Skinning", where: "dungeon" }, 30: { by: "Fishing", where: "season" } });
+    // Out in the world as well as in a dungeon: not only in a dungeon.
+    expect(read()[25]).toEqual({ by: "Loot" });
+    for (const id of [24, 28, 29]) expect(read()[id], String(id)).toBeUndefined();
+  });
+
+  it("calls a green or better item rare, except what comes from breaking down gear", () => {
+    const green = read(() => 2);
+    expect(green[21]).toEqual({ by: "Loot", rare: true });
+    expect(green[20]).toEqual({ by: "Enchanting" });
   });
 });

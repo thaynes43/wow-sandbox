@@ -387,16 +387,16 @@ importers:
       '@wow/db':
         specifier: workspace:*
         version: link:../db
-    devDependencies:
-      '@wow/config':
-        specifier: workspace:*
-        version: link:../config
       '@wow/favor':
         specifier: workspace:*
         version: link:../favor
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+    devDependencies:
+      '@wow/config':
+        specifier: workspace:*
+        version: link:../config
       embedded-postgres:
         specifier: 16.16.0-beta.19
         version: 16.16.0-beta.19
@@ -471,6 +471,9 @@ importers:
       '@wow/auctions':
         specifier: workspace:*
         version: link:../../packages/auctions
+      '@wow/crafting':
+        specifier: workspace:*
+        version: link:../../packages/crafting
       '@wow/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -480,6 +483,9 @@ importers:
       '@wow/favor':
         specifier: workspace:*
         version: link:../../packages/favor
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
       embedded-postgres:
         specifier: 16.16.0-beta.19
         version: 16.16.0-beta.19

@@ -174,6 +174,71 @@ describe("what it sells for", () => {
   });
 });
 
+describe("gathered materials", () => {
+  const mine = (...ids: number[]): CraftSettings => ({ gather: (id) => ids.includes(id) });
+  const swords = listed(SWORD, [[1000, 10]]);
+
+  it("cost no money, but count as what they would sell for after the cut", () => {
+    const result = price(sword, [listed(BAR, [[10, 50]]), swords], { settings: mine(BAR) });
+    expect(result.materials[0]).toEqual({ itemId: BAR, name: `Item ${BAR}`, quality: null, quantity: 5, how: "gather", cost: 0, worth: 47 });
+    // Pays 1s for the flux. Five bars would bring 50 copper less the 5% cut, rounded up.
+    expect(result).toMatchObject({ cost: 100, worth: 47, margin: 850, adds: 803 });
+  });
+
+  it("go into what is made from them", () => {
+    const result = price(sword, [listed(ORE, [[2, 500]]), swords], { settings: mine(ORE) });
+    expect(result.materials[0]).toMatchObject({ how: "make", cost: 0, worth: 19, materials: [{ how: "gather", quantity: 10, worth: 19 }] });
+    expect(result).toMatchObject({ cost: 100, worth: 19, margin: 850, adds: 831 });
+  });
+
+  it("are sold rather than used up when buying gives up less", () => {
+    // The ore for five bars would bring 950, the bars cost 50.
+    const result = price(sword, [listed(ORE, [[100, 500]]), listed(BAR, [[10, 50]]), swords], { settings: mine(ORE) });
+    expect(result.materials[0]).toMatchObject({ how: "buy", cost: 50 });
+  });
+
+  it("are worth what the whole amount costs, so one absurdly cheap listing does not make them worthless", () => {
+    const worth = (levels: [number, number][], quantity = 5) => price(recipe(SWORD, [[BAR, quantity]]), [listed(BAR, levels), swords], { settings: mine(BAR) }).worth;
+    expect(worth([[1, 1], [100, 50]])).toBe(401 - 21);
+    // More than are listed: the rest at the dearest price.
+    expect(worth([[10, 2], [100, 1]], 5)).toBe(320 - 16);
+    // Nobody pays more than the vendor asks.
+    expect(price(recipe(SWORD, [[FLUX, 3]]), [listed(FLUX, [[500, 50]]), swords], { settings: mine(FLUX) }).worth).toBe(300 - 15);
+    // Needed twice: as it is and for the bar. The cheap listing counts once.
+    expect(price(recipe(SWORD, [[ORE, 1], [BAR, 1]]), [listed(ORE, [[1, 1], [50, 10]]), swords], { settings: mine(ORE) }).worth).toBe(1 - 1 + 100 - 5);
+  });
+
+  it("nobody lists have an unknown worth, never zero, unless they cannot be sold", () => {
+    expect(price(sword, [swords], { settings: mine(BAR) })).toMatchObject({ cost: 100, worth: null, margin: 850, adds: null });
+    const bound = 12735; // Frayed Abomination Stitching
+    expect(price(recipe(SWORD, [[bound, 1]]), [swords], { settings: mine(bound) })).toMatchObject({ cost: 0, worth: 0, adds: 950 });
+  });
+
+  it("are all there is when nothing may be bought from players", () => {
+    const levels = [listed(BAR, [[10, 50]]), swords];
+    expect(price(sword, levels, { settings: { auctionHouse: false } })).toMatchObject({ cost: null, adds: null, noMargin: "missing_material" });
+    expect(price(sword, levels, { settings: { auctionHouse: false, ...mine(BAR) } })).toMatchObject({ cost: 100, adds: 803 });
+  });
+
+  it("change nothing when there are none", () => {
+    expect(price(sword, [listed(BAR, [[10, 50]]), swords])).toMatchObject({ worth: 0, margin: 800, adds: 800 });
+  });
+});
+
+describe("the usual price", () => {
+  const levels = [listed(BAR, [[10, 50]]), listed(SWORD, [[9000, 10]])];
+  const sale = (usual: number) => createCalculator({ levels, auctions: auctions([SWORD, 10]), usual: new Map([[SWORD, usual]]) }, { recipes: [], vendorGood: FLUX_VENDOR }).price(sword).sale;
+
+  it("holds a sale down when the cheap ones just sold out, and says what is asked now", () => {
+    expect(sale(1000)).toMatchObject({ unitPrice: 1000, askingNow: 9000, gross: 1000 });
+  });
+
+  it("never raises one", () => {
+    expect(sale(20_000)).toMatchObject({ unitPrice: 9000, gross: 9000 });
+    expect(sale(20_000)).not.toHaveProperty("askingNow");
+  });
+});
+
 describe("sorting", () => {
   const craft = (name: string, margin: number | null, marginPercent: number | null, cost: number | null = 1): PricedCraft => ({
     recipe: recipe(SWORD, [[BAR, 1]], { name }),
@@ -181,8 +246,10 @@ describe("sorting", () => {
     makes: 1,
     materials: [],
     cost,
+    worth: 0,
     sale: null,
     margin,
+    adds: margin,
     marginPercent,
     noMargin: margin === null ? "not_listed" : null,
   });

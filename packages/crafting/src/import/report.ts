@@ -49,6 +49,14 @@ const LISTED = 200;
 const list = (title: string, lines: string[]) =>
   lines.length === 0 ? "" : `\n### ${title}: ${lines.length}\n${lines.slice(0, LISTED).map((l) => `- ${l}`).join("\n")}${lines.length > LISTED ? `\n- and ${lines.length - LISTED} more` : ""}\n`;
 
+/** Ways to gather a material that came, went or changed (ADR-009), one line each. */
+export function gatheringChanges(before: RecipeFile | null, after: RecipeFile): string[] {
+  const read = (file: RecipeFile | null) =>
+    new Map((file?.gathering ?? []).map(({ id, by, ...way }) => [`${file!.items.find((i) => i.id === id)?.name ?? id} (${id}), ${by}`, Object.entries(way).map(([k, v]) => `${k} ${v}`).join(", ") || "plain"]));
+  const [was, is] = [read(before), read(after)];
+  return [...new Set([...was.keys(), ...is.keys()])].filter((k) => was.get(k) !== is.get(k)).map((k) => `${k}: ${was.get(k) ?? "none"} -> ${is.get(k) ?? "none"}`);
+}
+
 export function changeReport(before: RecipeFile | null, after: RecipeFile): string {
   const { added, removed, changed } = compareRecipes(before, after);
   const from = before ? `${before.sources.game.build} (AllTheThings ${before.sources.att.version?.slice(0, 8)})` : "nothing";
@@ -60,6 +68,7 @@ export function changeReport(before: RecipeFile | null, after: RecipeFile): stri
     before ? list("New", added.map(label)) : `${added.length} recipes, all new.`,
     list("Gone", removed.map(label)),
     list("Changed", changed.map(({ recipe, fields }) => `${label(recipe)}: ${fields.join("; ")}`)),
+    before ? list("Where materials come from", gatheringChanges(before, after)) : `${after.gathering.length} ways to gather a material.`,
     coverage(after),
   ]
     .filter(Boolean)

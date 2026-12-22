@@ -1,16 +1,17 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { findItem, type ItemRow, type Material, type PricedCraft, type RecipeRow } from "@wow/crafting";
+import { findItem, waysToGather, type ItemRow, type Material, type PricedCraft, type RecipeRow } from "@wow/crafting";
 import { formatCount } from "@/lib/format";
 import { ItemName } from "../../auctions/_components/item-name";
 import { ItemTip, tip, TipButton } from "../../auctions/_components/item-tip";
 import { Money } from "../../auctions/_components/money";
-import { learnedFrom, NO_SALE, wait } from "./labels";
+import { gatheredFrom, learnedFrom, NO_SALE, wait } from "./labels";
 
 // One line per recipe; it opens to where each material comes from. The columns
 // line up through one grid template, and on a phone the numbers go under the name.
 
 export const COLUMNS = "sm:grid-cols-[minmax(0,1fr)_7rem_7rem_7.5rem]";
+export const ROW = "grid cursor-pointer list-none grid-cols-3 items-start gap-x-3 gap-y-1.5 px-3 py-2.5 text-sm hover:bg-surface-2 focus-visible:-outline-offset-2 sm:gap-y-0 [&::-webkit-details-marker]:hidden";
 
 export function Crafts({ crafts, market }: { crafts: PricedCraft[]; market: string }) {
   return (
@@ -18,7 +19,7 @@ export function Crafts({ crafts, market }: { crafts: PricedCraft[]; market: stri
       {crafts.map((craft) => (
         <li key={craft.recipe.id}>
           <details className="group">
-            <summary className={`grid cursor-pointer list-none grid-cols-3 items-start gap-x-3 gap-y-1.5 px-3 py-2.5 text-sm hover:bg-surface-2 focus-visible:-outline-offset-2 sm:gap-y-0 [&::-webkit-details-marker]:hidden ${COLUMNS}`}>
+            <summary className={`${ROW} ${COLUMNS}`}>
               <Name craft={craft} />
               <Figure label="Materials">
                 <Money copper={craft.cost} />
@@ -39,9 +40,9 @@ export function Crafts({ crafts, market }: { crafts: PricedCraft[]; market: stri
   );
 }
 
-const Small = ({ children }: { children: ReactNode }) => <span className="block text-xs text-fg-3">{children}</span>;
+export const Small = ({ children }: { children: ReactNode }) => <span className="block text-xs text-fg-3">{children}</span>;
 
-function Figure({ label, children }: { label: string; children: ReactNode }) {
+export function Figure({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0 last:text-right sm:text-right">
       <span className="block text-xs text-fg-3 sm:sr-only">{label}</span>
@@ -49,6 +50,12 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
     </div>
   );
 }
+
+export const Chevron = () => (
+  <svg aria-hidden viewBox="0 0 16 16" className="mt-1 size-3 shrink-0 text-fg-3 group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="1.75">
+    <path d="m6 3.5 4.5 4.5L6 12.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
 
 function Name({ craft: { recipe, makes } }: { craft: PricedCraft }) {
   const item = recipe.makes === null ? null : findItem(recipe.makes)!;
@@ -60,9 +67,7 @@ function Name({ craft: { recipe, makes } }: { craft: PricedCraft }) {
   ].filter(Boolean);
   return (
     <div className="col-span-3 flex min-w-0 gap-2 sm:col-span-1">
-      <svg aria-hidden viewBox="0 0 16 16" className="mt-1 size-3 shrink-0 text-fg-3 group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="1.75">
-        <path d="m6 3.5 4.5 4.5L6 12.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <Chevron />
       <span className="min-w-0">
         <span {...(item ? tip(item.id) : {})}>
           <ItemName name={recipe.name} quality={item?.quality ?? null} className="font-medium" />
@@ -84,10 +89,10 @@ function Name({ craft: { recipe, makes } }: { craft: PricedCraft }) {
   );
 }
 
-const amount = (recipe: RecipeRow, makes: number) => (recipe.range ? `${recipe.range[0]} to ${recipe.range[1]}` : formatCount(makes));
+export const amount = (recipe: RecipeRow, makes: number) => (recipe.range ? `${recipe.range[0]} to ${recipe.range[1]}` : formatCount(makes));
 
 /** An item name that opens its card. */
-const Item = ({ item }: { item: Pick<ItemRow, "id" | "name" | "quality"> }) => <ItemTip id={item.id} name={item.name} quality={item.quality ?? undefined} />;
+export const Item = ({ item }: { item: Pick<ItemRow, "id" | "name" | "quality"> }) => <ItemTip id={item.id} name={item.name} quality={item.quality ?? undefined} />;
 
 function missing(materials: Material[]): string {
   const none = materials.filter((m) => m.how === "missing");
@@ -97,7 +102,7 @@ function missing(materials: Material[]): string {
   return first.binds ? `${first.name} can't be bought` : first.listed > 0 ? `Too few ${first.name}` : `No ${first.name}`;
 }
 
-const auctionsText = (n: number) => `${formatCount(n)} ${n === 1 ? "auction" : "auctions"}`;
+export const auctionsText = (n: number) => `${formatCount(n)} ${n === 1 ? "auction" : "auctions"}`;
 
 function Selling({ craft: { sale, noMargin, makes } }: { craft: PricedCraft }) {
   if (!sale) return <span className="text-fg-3">{NO_SALE[noMargin as keyof typeof NO_SALE]}</span>;
@@ -186,7 +191,7 @@ function Breakdown({ craft, market }: { craft: PricedCraft; market: string }) {
   );
 }
 
-function Materials({ materials }: { materials: Material[] }) {
+export function Materials({ materials }: { materials: Material[] }) {
   return (
     <ul className="space-y-1.5">
       {materials.map((m) => (
@@ -198,7 +203,13 @@ function Materials({ materials }: { materials: Material[] }) {
                 <Origin material={m} />
               </span>
             </span>
-            <Money copper={m.cost} className="shrink-0" />
+            {m.how === "gather" ? (
+              <span className="shrink-0 text-right text-fg-3">
+                sells for <Money copper={m.worth} pad={false} />
+              </span>
+            ) : (
+              <Money copper={m.cost} className="shrink-0" />
+            )}
           </div>
           {m.how === "make" ? (
             <div className="mt-1.5 border-l border-line-strong pl-3">
@@ -212,6 +223,7 @@ function Materials({ materials }: { materials: Material[] }) {
 }
 
 function Origin({ material: m }: { material: Material }) {
+  if (m.how === "gather") return `gather, ${gatheredFrom(waysToGather(m.itemId).filter((w) => !w.rare && !w.where))}`;
   if (m.how === "missing") return m.binds ? "can't be bought" : m.listed > 0 ? `only ${formatCount(m.listed)} listed` : "none listed";
   if (m.how === "make") {
     const { recipe } = m;

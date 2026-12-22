@@ -146,7 +146,7 @@ describe("tools", () => {
     token = await mintToken();
   });
 
-  it("initializes and lists its tools, each named after its section, all but one read-only", async () => {
+  it("initializes and lists its tools, each named after its section, all but two read-only", async () => {
     const init = await rpc(token, "initialize", {
       protocolVersion: "2025-06-18",
       capabilities: {},
@@ -168,15 +168,18 @@ describe("tools", () => {
       "auctions_get_upload",
       "auctions_list_markets",
       "auctions_search_items",
+      "crafting_get_my_professions",
       "crafting_list_professions",
       "crafting_margins",
       "crafting_price_recipe",
+      "crafting_recommend",
       "crafting_search_recipes",
+      "crafting_set_my_professions",
       "favor_list_crates",
       "favor_list_rewards",
       "favor_plan",
     ]);
-    expect(tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name)).toEqual(["auctions_create_upload_link"]);
+    expect(tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name)).toEqual(["auctions_create_upload_link", "crafting_set_my_professions"]);
   });
 
   it("lists the seed markets", async () => {
@@ -598,5 +601,126 @@ describe("uploading a scan", () => {
     });
     expect((await callTool(token, "auctions_get_item_records", { itemId: 2589 })).data!.records).toBeNull();
     expect((await callTool(token, "auctions_get_item_records", { itemId: 1, market })).isError).toBe(true);
+  });
+});
+
+describe("making gold with one's own professions", () => {
+  const BELT = 18402; // Runecloth Belt, 13856: a trainer's recipe, 3 bolts of 5 Runecloth each and a Rune Thread
+  const TUNIC = 18403; // Frostweave Tunic: a drop
+  const market = "us-planner-alliance";
+  const tailor = [{ profession: "Tailoring", skill: 245 }];
+  let stranger: string;
+  let pool: ReturnType<typeof createDatabase>["pool"];
+  afterAll(() => pool?.end());
+
+  /** Runs with a token of someone else. */
+  async function as<T>(id: string, run: () => Promise<T>): Promise<T> {
+    const saved = userId;
+    userId = id;
+    try {
+      return await run();
+    } finally {
+      userId = saved;
+    }
+  }
+  const own = async (token: string) => (await callTool(token, "crafting_get_my_professions")).data as { professions: unknown[]; recipesBeyondTrainers: { recipeId: number }[] };
+
+  beforeAll(async () => {
+    pool = createDatabase(pg.url).pool;
+    stranger = (await pg.db.insert(users).values({ email: "stranger@example.test" }).returning({ id: users.id }))[0]!.id;
+    const made = await pool.query(`
+      WITH m AS (INSERT INTO auctions.markets (region, ruleset, faction) VALUES ('us', 'planner', 'alliance') RETURNING id)
+      INSERT INTO auctions.scans (market_id, scanned_at, source) SELECT id, now(), 'seed' FROM m RETURNING id, market_id`);
+    const scan = made.rows[0] as { id: string; market_id: number };
+    for (const [item, price, units] of [[13856, 20_000, 60], [14047, 100, 5000]] as const) {
+      await pool.query(`INSERT INTO auctions.item_variants (item_id, suffix_id) VALUES ($1, 0) ON CONFLICT DO NOTHING`, [item]);
+      await pool.query(
+        `INSERT INTO auctions.scan_item_summaries (scan_id, market_id, scanned_at, item_id, suffix_id, auctions, quantity, min_unit_buyout)
+         SELECT id, market_id, scanned_at, $2, 0, 50, $3, $4 FROM auctions.scans WHERE id = $1`,
+        [scan.id, item, units, price],
+      );
+      await pool.query(`INSERT INTO auctions.scan_price_levels (scan_id, item_id, suffix_id, unit_price, quantity) VALUES ($1, $2, 0, $3, $4)`, [scan.id, item, price, units]);
+    }
+  });
+
+  it("recommends for professions passed along, with where every number comes from", async () => {
+    const token = await mintToken();
+    const { data } = await callTool(token, "crafting_recommend", { mode: "farm_all", crafts: 5, professions: tailor, market });
+    // 75 cloth, looted, would bring 75s less the cut; five threads cost 2g 50s; five belts bring 10g less the cut.
+    expect(data).toMatchObject({
+      sampleData: true,
+      for: { professions: tailor, gathers: ["Loot"] },
+      bestOfEachMode: { farm_all: { name: "Runecloth Belt" }, farm_some: null, buy_all: { name: "Runecloth Belt" } },
+      worthMaking: [
+        {
+          recipeId: BELT,
+          crafts: 5,
+          youPay: { copper: 25_000 },
+          saleAfterCut: { copper: 95_000 },
+          gain: { copper: 70_000, text: "7g 0s 0c" },
+          ownMaterialsWouldSellFor: { copper: 7125 },
+          craftingAdds: { copper: 62_875 },
+          auctions: 50,
+          otherAmounts: [
+            { crafts: 1, enoughListedToSellThem: true },
+            { crafts: 5, enoughListedToSellThem: true },
+            { crafts: 20, enoughListedToSellThem: false },
+          ],
+        },
+      ],
+    });
+    expect(data!.for).not.toHaveProperty("savedProfessions");
+    const [belt] = data!.worthMaking as { materials: { how: string; materials: unknown[] }[] }[];
+    expect(belt!.materials[0]!.materials).toEqual([{ itemId: 14047, name: "Runecloth", quantity: 75, how: "gather", cost: { copper: 0, text: "0c" }, by: [{ by: "Loot", skill: "not known" }], wouldSellFor: { copper: 7125, text: "71s 25c" } }]);
+    // Nothing they can do makes better use of the cloth, but the belts do.
+    expect(data!.sellAsIs).toEqual([]);
+  });
+
+  it("refuses professions no character can have, and says what to do when none are known", async () => {
+    const token = await mintToken();
+    const three = [...tailor, { profession: "Mining", skill: 1 }, { profession: "Alchemy", skill: 1 }];
+    expect((await callTool(token, "crafting_recommend", { mode: "buy_all", professions: three, market })).text).toMatch(/at most 2 primary/);
+    expect((await callTool(token, "crafting_recommend", { mode: "buy_all", market })).text).toMatch(/No professions saved.*\/crafting/);
+    expect((await callTool(token, "crafting_recommend", { mode: "buy_all", professions: tailor, market: "nowhere" })).isError).toBe(true);
+  });
+
+  it("saves professions only for a connection that was allowed to", async () => {
+    for (const scope of ["read offline_access", "read upload"]) {
+      const refused = await callTool(await mintToken(scope), "crafting_set_my_professions", { professions: tailor });
+      expect(refused.isError, scope).toBe(true);
+      expect(refused.text).toMatch(/may not change your professions.*https:\/\/wowforever\.example\.test\/crafting/);
+    }
+    expect((await pool.query("SELECT 1 FROM crafting.professions")).rows).toHaveLength(0);
+
+    const token = await mintToken("read professions");
+    const { data } = await callTool(token, "crafting_set_my_professions", { professions: [...tailor, { profession: "Cooking", skill: 10 }], addRecipes: [TUNIC] });
+    expect(data).toMatchObject({ saved: { professions: [{ profession: "Tailoring", skill: 245 }, { profession: "Cooking", skill: 10 }], recipesBeyondTrainers: [{ recipeId: TUNIC }] } });
+
+    // From then on the recommendations use them, also for a connection that only reads.
+    const used = (await callTool(await mintToken(), "crafting_recommend", { mode: "buy_all", market })).data!;
+    expect(used.for).toMatchObject({ savedProfessions: true, professions: [{ profession: "Tailoring", skill: 245 }, { profession: "Cooking", skill: 10 }] });
+  });
+
+  it("saves nothing when any part is wrong", async () => {
+    const token = await mintToken("read professions");
+    const before = await own(token);
+    expect((await callTool(token, "crafting_set_my_professions", { professions: tailor, addRecipes: [1] })).text).toMatch(/Unknown recipe\. Nothing was saved/);
+    expect((await callTool(token, "crafting_set_my_professions", { professions: [...tailor, ...tailor], removeRecipes: [TUNIC] })).isError).toBe(true);
+    expect(await own(token)).toEqual(before);
+  });
+
+  it("shows and changes one's own only, whoever else has some", async () => {
+    const mine = await own(await mintToken());
+    expect(mine.professions).toHaveLength(2);
+    await as(stranger, async () => {
+      const theirs = await mintToken("read professions");
+      expect(await own(theirs)).toMatchObject({ professions: [], recipesBeyondTrainers: [] });
+      expect((await callTool(theirs, "crafting_recommend", { mode: "buy_all", market })).isError).toBe(true);
+      await callTool(theirs, "crafting_set_my_professions", { professions: [{ profession: "Mining", skill: 5 }], removeRecipes: [TUNIC] });
+      // Naming someone else does nothing: no tool has a user argument.
+      const named = await callTool(theirs, "crafting_set_my_professions", { professions: [], userId, user_id: userId });
+      expect(named.isError === true || "error" in named || (named.data as { saved: { professions: unknown[] } }).saved.professions.length === 0).toBe(true);
+    });
+    expect(await own(await mintToken())).toEqual(mine);
   });
 });

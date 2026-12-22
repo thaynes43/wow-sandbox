@@ -104,10 +104,11 @@ describe("authorization", () => {
     expect(v.scopes).toEqual(["read"]);
   });
 
-  it("offers upload as a scope of its own, never as a default, and names it on the consent screen", async () => {
-    expect(protectedResourceMetadata().scopes_supported).toEqual(["read", "upload", "offline_access"]);
+  it("offers each kind of writing as a scope of its own, never as a default, and names it on the consent screen", async () => {
+    expect(protectedResourceMetadata().scopes_supported).toEqual(["read", "upload", "professions", "offline_access"]);
     expect(SCOPE_DESCRIPTIONS.upload).toMatch(/upload files .* in your name/i);
-    expect(DEFAULT_SCOPES).not.toContain("upload");
+    expect(SCOPE_DESCRIPTIONS.professions).toMatch(/change your saved professions/i);
+    expect(DEFAULT_SCOPES).toEqual(["read"]);
   });
 
   it("matches loopback redirect URIs by path, and others exactly", () => {
