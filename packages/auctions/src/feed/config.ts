@@ -80,8 +80,10 @@ export interface FeedConfig {
   clientSecret: string;
   /** A response with fewer listings than this (auctions plus commodities) is refused. */
   minListings: number;
-  /** A response with fewer than this share of the previous snapshot's auctions, or of its commodities, is refused. */
+  /** A response with fewer than this share of the previous snapshot's auctions, or of its commodities, is refused... */
   minRatio: number;
+  /** ...unless the previous snapshot's data is at least this many hours older than the new data (ADR-003). */
+  ratioGraceHours: number;
   /** Item names to look up per run. */
   nameBudget: number;
   /** Pause between item name lookups, in milliseconds. */
@@ -96,12 +98,15 @@ export function readFeedConfig(env: Record<string, string | undefined> = process
   const clientSecret = (env.BLIZZARD_CLIENT_SECRET ?? "").trim();
   if (!clientId || !clientSecret) throw new FeedConfigError("BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET must both be set");
   if (/\s/.test(clientId) || /\s/.test(clientSecret)) throw new FeedConfigError("the Blizzard key contains whitespace");
+  const ratioGraceHours = positiveInt(env, "FEED_RATIO_GRACE_HOURS", 3, 720);
+  if (ratioGraceHours < 1) throw new FeedConfigError("FEED_RATIO_GRACE_HOURS must be at least 1");
   return {
     markets,
     clientId,
     clientSecret,
     minListings: positiveInt(env, "FEED_MIN_LISTINGS", 1000, 10_000_000),
     minRatio: ratio(env, "FEED_MIN_RATIO", 0.5),
+    ratioGraceHours,
     nameBudget: positiveInt(env, "FEED_NAME_BUDGET", 400, 5000),
     namePauseMs: positiveInt(env, "FEED_NAME_PAUSE_MS", 250, 60_000),
   };

@@ -104,13 +104,13 @@ let state: FakeState;
 let events: { event: string; fields: Record<string, unknown> }[];
 const log: Log = (event, fields = {}) => events.push({ event, fields });
 
-async function run(overrides: Partial<{ minListings: number; minRatio: number; nameBudget: number }> = {}) {
+async function run(overrides: Partial<{ minListings: number; minRatio: number; ratioGraceHours: number; nameBudget: number }> = {}) {
   const client = createBlizzardClient({ clientId: "id", clientSecret: "secret", fetch: fakeFetch(state) });
   return runFeed({
     db: pg.db,
     client,
     log,
-    config: { markets: MARKET, minListings: 1000, minRatio: 0.5, nameBudget: 0, namePauseMs: 0, ...overrides },
+    config: { markets: MARKET, minListings: 1000, minRatio: 0.5, ratioGraceHours: 3, nameBudget: 0, namePauseMs: 0, ...overrides },
   });
 }
 
@@ -267,6 +267,110 @@ describe("a bad run leaves the last good data in place and fails", () => {
     const result = await run();
     expect(result.ok).toBe(false);
     expect(await snapshots()).toEqual([]);
+  });
+});
+
+describe("a real, lasting drop", () => {
+  const at = (hour: number) => `Tue, 22 Dec 2026 ${String(hour).padStart(2, "0")}:15:00 GMT`;
+
+  it("refuses one bad small response, and the next normal update replaces nothing but itself", async () => {
+    state.lastModified = at(10);
+    await run();
+    state.lastModified = at(11);
+    state.auctions = makeAuctions(1200);
+    expect((await run()).ok).toBe(false);
+    state.lastModified = at(12);
+    state.auctions = makeAuctions(2900);
+    expect((await run()).ok).toBe(true);
+    expect((await snapshots()).map((s) => s.auctions)).toEqual([3000, 2900]);
+    expect(events.some((e) => e.event === "feed.ratio_override")).toBe(false);
+  });
+
+  it("is accepted once the last good data is FEED_RATIO_GRACE_HOURS old in Blizzard's time, and the log says so", async () => {
+    state.lastModified = at(10);
+    await run();
+    state.auctions = makeAuctions(1200);
+    for (const hour of [11, 12]) {
+      state.lastModified = at(hour);
+      const result = await run();
+      expect(result.ok, `${hour}:15`).toBe(false);
+      expect(result.outcomes[0]!.error).toMatch(/only 1200 auctions against 3000 last time/);
+    }
+    expect((await snapshots()).map((s) => s.auctions)).toEqual([3000]);
+
+    state.lastModified = at(13);
+    events = [];
+    expect((await run()).ok).toBe(true);
+    expect((await snapshots()).map((s) => s.auctions)).toEqual([3000, 1200]);
+    const override = events.find((e) => e.event === "feed.ratio_override")!;
+    expect(override.fields).toMatchObject({ auctions: 1200, previousAuctions: 3000, hoursApart: 3 });
+
+    // The lower count is now the baseline: the next update is checked against it, quietly.
+    state.lastModified = at(14);
+    state.auctions = makeAuctions(1100);
+    events = [];
+    expect((await run()).ok).toBe(true);
+    expect(events.some((e) => e.event === "feed.ratio_override")).toBe(false);
+  });
+
+  it("never lets the way out pass a response below the absolute minimum", async () => {
+    state.lastModified = at(10);
+    await run();
+    state.lastModified = at(20);
+    state.auctions = makeAuctions(10);
+    const result = await run();
+    expect(result.outcomes[0]!.error).toMatch(/only 10 auctions, fewer than the minimum/);
+    expect((await snapshots()).map((s) => s.auctions)).toEqual([3000]);
+  });
+
+  it("measures the endpoint that dropped, so a stuck header on the other cannot hold a real drop back", async () => {
+    state.lastModified = at(10);
+    state.commoditiesLastModified = at(10); // never moves again
+    await run();
+    state.auctions = makeAuctions(1200);
+    for (const hour of [11, 12]) {
+      state.lastModified = at(hour);
+      expect((await run()).ok, `${hour}:15`).toBe(false);
+    }
+    state.lastModified = at(13);
+    events = [];
+    expect((await run()).ok).toBe(true);
+    expect(events.find((e) => e.event === "feed.ratio_override")?.fields).toMatchObject({ endpoints: ["auctions"], hoursApart: 3 });
+  });
+
+  it("does not trust a Last-Modified ahead of the clock: no way out, and no stalled If-Modified-Since", async () => {
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    const future = new Date(Date.now() + 2 * 365 * 24 * 3_600_000);
+    state.lastModified = hourAgo.toUTCString();
+    await run();
+
+    // A bad response claiming to be from two years ahead is still compared with the last good data.
+    state.lastModified = future.toUTCString();
+    state.auctions = makeAuctions(1200);
+    const bad = await run();
+    expect(bad.outcomes[0]!.error).toMatch(/only 1200 auctions against 3000/);
+    expect(events.some((e) => e.event === "feed.bad_last_modified")).toBe(true);
+
+    // A normal response with that header is kept, but the header is not stored,
+    // so the next run asks without If-Modified-Since instead of getting 304 for years.
+    state.auctions = makeAuctions(3000);
+    expect((await run()).ok).toBe(true);
+    const meta = await pg.db.execute(sql`SELECT auctions_modified_at FROM auctions.api_snapshots ORDER BY id DESC LIMIT 1`);
+    expect(meta.rows[0]!.auctions_modified_at).toBeNull();
+    state.requests = [];
+    await run();
+    const houseAsk = state.requests.find((r) => r.path === `/data/wow/ruleset/2/auctions/${HOUSE}`)!;
+    expect(houseAsk.ifModifiedSince).toBeNull();
+  });
+
+  it("waits longer when the grace period is longer", async () => {
+    state.lastModified = at(10);
+    await run();
+    state.lastModified = at(13);
+    state.auctions = makeAuctions(1200);
+    expect((await run({ ratioGraceHours: 6 })).ok).toBe(false);
+    state.lastModified = at(16);
+    expect((await run({ ratioGraceHours: 6 })).ok).toBe(true);
   });
 });
 

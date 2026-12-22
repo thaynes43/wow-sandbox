@@ -19,26 +19,46 @@ Checked against the live API with the owner's key on 2026-12-22; the counts are 
 
 ## Decisions
 
-1. **The house is configuration.** `FEED_HOUSES` maps each market to its house id (`us-normal-alliance=<id>`). It has no default, and nothing in code, docs or examples names a house for a market. A missing or malformed mapping stops the run before any fetch or write. The run also refuses a house whose name is not the market's faction.
+1. **The house is configuration.** `FEED_HOUSES` maps each market to its house id (`us-normal-alliance=<id>`). It has no default, and no code or example names a house for a market; the deployment sets it (the house for US Normal Alliance is recorded under "Answered" below). A missing or malformed mapping stops the run before any fetch or write. The run also refuses a house whose name is not the market's faction.
 2. **A listing is keyed by item id plus bonus id**, 0 for none, in the existing `suffix_id` column (ADR-002 Q-01). An auction with more than one bonus id cannot be keyed that way. It is left out of the summary on purpose, counted in the snapshot (`skipped_count`) and logged. None have been seen yet. If more than 1% of a house's auctions carry several bonus ids, the shape has changed: the run refuses the data until the key is decided again.
 3. **Both endpoints, one snapshot.** A run fetches the house's auctions and commodities with `If-Modified-Since` set to the last snapshot's `Last-Modified`. If both answer 304, nothing is written. If only one changed, the other is fetched in full, so a snapshot is always complete. Commodity rows use bonus id 0.
-4. **Bad data never replaces good data.** The run writes nothing, keeps the last snapshot and exits non-zero on any of these: a non-200 answer, a body that is not complete JSON, the wrong house or faction, no auctions list, more than 1% malformed listings, fewer than `FEED_MIN_LISTINGS` auctions or fewer than that many commodities (each on its own, default 1,000), or fewer than `FEED_MIN_RATIO` (default 0.5) of the last snapshot's auctions or commodities. A snapshot, its rows and its price levels are written in one transaction, under a per-market lock so two runs cannot interleave. One market's failure does not stop the next market or the purge.
+4. **Bad data never replaces good data.** The run writes nothing, keeps the last snapshot and exits non-zero on any of these: a non-200 answer, a body that is not complete JSON, the wrong house or faction, no auctions list, more than 1% malformed listings, fewer than `FEED_MIN_LISTINGS` auctions or fewer than that many commodities (each on its own, default 1,000), or fewer than `FEED_MIN_RATIO` (default 0.5) of the last snapshot's auctions or commodities, subject to the way out in decision 11. A snapshot, its rows and its price levels are written in one transaction, under a per-market lock so two runs cannot interleave. One market's failure does not stop the next market or the purge.
 5. **Per-unit asking prices.** Non-commodity unit price = `buyout / quantity`. The median is over units, so a large stack weighs more than a single item. Bid-only listings count towards auctions and quantity but have no price.
 6. **Retention: 29 days, then thinning.** Every API row expires 29 days after it was fetched, so the hourly purge deletes it before day 30. The database still enforces at most 30 days (migrations 0003 and 0004). Every snapshot of the last 24 hours is kept; older ones thin to the newest of each UTC day. One market is about 26,000 rows per snapshot, and keeping every hourly snapshot for 30 days would put about 3 GB in the shared Postgres; thinned, it is about 50 snapshots.
 7. **Price levels for the newest snapshot only.** For a planner that prices buying many units, `auctions.api_price_levels` holds each variant's distinct unit buyouts and the quantity at each. The feed replaces a market's levels in the transaction that writes its snapshot, so a reader sees the old set or the new one, never a mix or a gap. `getLatestPriceLevels` serves the market's newest source: the Blizzard snapshot or the newest scan with levels (`auctions.scan_price_levels`; today only the made-up seed writes those). It returns at most 500 items per call and the 500 cheapest levels per variant.
 8. **Names are API data too.** Names from the item endpoint go to `auctions.api_item_names` under the same expiry and guard, never to the permanent `auctions.items` (ADR-002 Q-04). A 404 is stored as "not found" for 7 days and asked again only after that. Readers prefer `auctions.items`, which an upload can fill later, then Blizzard's live name, then show "Item <id>". The feed looks up at most `FEED_NAME_BUDGET` names per run (default 400), one every `FEED_NAME_PAUSE_MS` (default 250 ms). That is about four calls a second for under two minutes an hour, far below Blizzard's limit of 36,000 calls an hour. Names within 3 days of expiry are looked up again first.
 9. **Readers use the live views.** `live_api_snapshots`, `live_api_item_prices`, `live_api_item_names` and `live_api_price_levels` hide expired rows before the purge runs. Pages and MCP tools name Blizzard as the source of its prices, keep them apart from scans, and show Blizzard's time for the data (`Last-Modified`), not the fetch time.
 10. **Only the feed holds the key.** The `feed` role reads `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`, trims them (a stray space in a pasted value makes Blizzard refuse it), and never logs them, the token or a header.
+11. **A lasting drop is accepted once the baseline is stale** (2026-12-22). Only an accepted snapshot replaces the last good one. So without a way out, a real fall below `FEED_MIN_RATIO` (a long maintenance, say) would be refused against the same old snapshot every hour, and the site would show old prices until they expired.
+    - The ratio is checked only while the last good snapshot is less than `FEED_RATIO_GRACE_HOURS` (default 3, at least 1) older than the new data.
+    - The gap is measured on the endpoint that dropped (auctions or commodities), comparing its `Last-Modified` with the last good snapshot's. A header that stops moving on the other endpoint therefore cannot hold a real drop back.
+    - The fetch times stand in for a missing header.
+    - A `Last-Modified` more than 10 minutes ahead of the fetch time is not trusted: it is logged (`feed.bad_last_modified`), not stored, and the fetch time is used instead. A false future header can therefore neither skip the check nor stall later `If-Modified-Since` requests.
+    - With hourly updates, a single bad response is refused, and the next normal update is accepted as usual.
+    - A drop that persists through every update for three hours is accepted. The run logs `feed.ratio_override` with the endpoints, both counts and both data times, and the accepted snapshot becomes the new baseline.
+    - The absolute minimums and the malformed and multi-bonus checks always apply.
+    - The rule needs no stored state beyond the last good snapshot, so every run, a new process, applies it the same way.
+    - The cost: when the baseline is already stale for another reason (Blizzard or this feed down for three hours), the first response after it is not compared with anything. If it is bad, it shows for one hour, until the next update replaces it.
 
 ## Consequences
 
-- Until the owner identifies the house, the deployment cannot be finished. Nothing guesses it.
+- The house of each market is set by the deployment, from evidence outside Blizzard's API. Nothing in code guesses it.
 - History is hourly for a day and daily after that, for at most 29 days.
 - About a third of items show as "Item <id>" until uploads or another source can name them.
 - Variants show their bonus id ("Bonus 12718") until a source of suffix names exists.
 
+## Answered
+
+- **Which house is US Normal Alliance: house 111** (2026-12-22, settled by the coordinator from public sources; the API cannot tell).
+  - auctionhouse.tk.gg/data groups the houses by ruleset:
+    - Group 2 (houses 111 Alliance, 114 Horde, 117 Blackwater) is Normal, and "matches an in-game scan from a Normal realm exactly".
+    - Group 1 (110, 113, 116) is PvP.
+    - Group 3 (112, 115, 118) is Hardcore, which has not launched; those houses are empty.
+    - The two Roleplay groups are inferred there, not confirmed.
+  - wowfah.com/us/normal/alliance showed 3,206,073 units for the 20:15 UTC data, the number tk.gg reports for house 111. As a control, wowfah.com/us/pvp/alliance showed 3,143,801, the number for house 110.
+  - The mapping stays configuration: the deployment sets `FEED_HOUSES=us-normal-alliance=111`. If Blizzard renumbers houses or another market is added, the deployment changes, not the code.
+
 ## Open
 
-- Which house is each ruleset's (the owner is checking prices in the game).
 - Whether the hourly update holds; the schedule ([deploy.md](../deploy.md)) is cheap to move if it does not.
 - How an Auctioneer export identifies a suffix, so uploads can use the same key (ADR-002 Q-01).

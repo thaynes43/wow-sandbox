@@ -33,7 +33,7 @@ Both long-running roles share one public origin. Route `PathPrefix(/mcp)` to the
 | `NODE_ENV` | all | no | `production` (image default). Keeps the development issuer out |
 | `FEED_HOUSES` | feed | no | each market's Blizzard auction house id: `us-normal-alliance=<id>`, comma-separated for more. No default; a missing or malformed value stops the run |
 | `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET` | feed | yes | the Blizzard API client. Give them to the `feed` role only |
-| `FEED_MIN_LISTINGS`, `FEED_MIN_RATIO`, `FEED_NAME_BUDGET`, `FEED_NAME_PAUSE_MS` | feed | no | optional: the minimum auctions and the minimum commodities (each, default 1000), the share of the last snapshot required (0.5), names per run (400) and the pause between name lookups in ms (250). See [ADR-003](adr/003-blizzard-auction-feed.md) |
+| `FEED_MIN_LISTINGS`, `FEED_MIN_RATIO`, `FEED_RATIO_GRACE_HOURS`, `FEED_NAME_BUDGET`, `FEED_NAME_PAUSE_MS` | feed | no | optional: the minimum auctions and the minimum commodities (each, default 1000), the share of the last snapshot required (0.5), how many hours older than the new data the last snapshot may be before a lasting drop is accepted (3), names per run (400) and the pause between name lookups in ms (250). See [ADR-003](adr/003-blizzard-auction-feed.md) |
 
 If any `web` variable is missing or invalid, the site starts, logs which ones, and refuses every sign-in.
 
@@ -59,4 +59,4 @@ The `feed` role ([ADR-003](adr/003-blizzard-auction-feed.md)) fetches each confi
 - Resources: request 256Mi, limit 512Mi. Parsing and summarising the busiest Alliance house (141,206 auctions and 98,204 commodities, 23 MB of JSON) peaked at 168 MiB on 2026-12-22.
 - Schedule: `25 * * * *`. On 2026-12-22 the houses' `Last-Modified` moved from 19:15:56 to 20:15:56 UTC and did not change at four conditional checks in between, so Blizzard updates hourly at about 16 minutes past the hour. The run comes nine minutes later. A run that finds nothing new costs two conditional requests and writes nothing, so a shift in Blizzard's timing costs at most an hour of delay.
 - Exit codes: 0 when every market was written or unchanged, 1 when one failed (the last good data stays), 2 for configuration errors.
-- Logs are JSON lines (`feed.snapshot`, `feed.unchanged`, `feed.failed`, `feed.names`, `feed.multi_bonus`, `feed.done` with `peakRssMiB`) and never carry the key or the token.
+- Logs are JSON lines (`feed.snapshot`, `feed.unchanged`, `feed.failed`, `feed.ratio_override`, `feed.bad_last_modified`, `feed.names`, `feed.multi_bonus`, `feed.done` with `peakRssMiB`) and never carry the key or the token. `feed.ratio_override` means a lasting drop in listings was accepted (ADR-003 decision 11).

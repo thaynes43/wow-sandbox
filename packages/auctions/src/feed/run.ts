@@ -36,7 +36,7 @@ export interface MarketOutcome {
 export interface RunOptions {
   db: Database;
   client: BlizzardClient;
-  config: Pick<FeedConfig, "markets" | "minListings" | "minRatio" | "nameBudget" | "namePauseMs">;
+  config: Pick<FeedConfig, "markets" | "minListings" | "minRatio" | "ratioGraceHours" | "nameBudget" | "namePauseMs">;
   log: Log;
   now?: () => Date;
 }
@@ -73,7 +73,44 @@ function checkCommodities(market: FeedMarket, body: unknown): unknown[] {
   return list;
 }
 
-function checkPlausible(summary: Summary, previous: PreviousSnapshot | null, market: FeedMarket, config: RunOptions["config"]): void {
+/** How far ahead of our clock a Last-Modified may be before it is not trusted. */
+export const MAX_CLOCK_SKEW_MS = 10 * 60 * 1000;
+
+/** Set when a drop below FEED_MIN_RATIO is accepted because the last good snapshot is stale. */
+export interface RatioOverride {
+  endpoints: ("auctions" | "commodities")[];
+  hoursApart: number;
+}
+
+interface DataTimes {
+  /** Trusted Last-Modified of each endpoint, or null. */
+  auctionsAt: Date | null;
+  commoditiesAt: Date | null;
+  fetchedAt: Date;
+}
+
+/**
+ * Refuses data that cannot be right. The ratio check compares with the last
+ * good snapshot only while that snapshot is recent in Blizzard's own time:
+ * for the endpoint that dropped, its Last-Modified must be less than
+ * FEED_RATIO_GRACE_HOURS ahead of the last good snapshot's (the fetch times
+ * stand in for a missing or untrusted header). A single bad response is
+ * refused, and the next hourly update replaces it. A drop that lasts (every
+ * update refused for the grace period) is accepted, because the baseline it
+ * is measured against is then stale. Without this the feed would keep
+ * refusing against the same old snapshot until it expired. Measuring each
+ * endpoint on its own means a header that stops moving on the other endpoint
+ * cannot hold a real drop back. The absolute minimums and the malformed and
+ * multi-bonus checks always apply. No state beyond the last good snapshot is
+ * needed, so it works the same in every new process.
+ */
+function checkPlausible(
+  summary: Summary,
+  previous: PreviousSnapshot | null,
+  market: FeedMarket,
+  config: RunOptions["config"],
+  times: DataTimes,
+): RatioOverride | null {
   const listings = summary.auctionCount + summary.commodityCount;
   if (summary.invalid > listings * MAX_INVALID_SHARE) {
     throw new FeedRejected(`${summary.invalid} of ${listings} listings are malformed`);
@@ -90,15 +127,33 @@ function checkPlausible(summary: Summary, previous: PreviousSnapshot | null, mar
   if (summary.commodityCount < config.minListings) {
     throw new FeedRejected(`only ${summary.commodityCount} commodities, fewer than the minimum of ${config.minListings}`);
   }
-  if (previous && previous.houseId === market.houseId) {
-    const floor = (n: number) => Math.floor(n * config.minRatio);
-    if (summary.auctionCount < floor(previous.auctionCount)) {
-      throw new FeedRejected(`only ${summary.auctionCount} auctions against ${previous.auctionCount} last time`);
-    }
-    if (summary.commodityCount < floor(previous.commodityCount)) {
-      throw new FeedRejected(`only ${summary.commodityCount} commodities against ${previous.commodityCount} last time`);
-    }
+  if (!previous || previous.houseId !== market.houseId) return null;
+  const floor = (n: number) => Math.floor(n * config.minRatio);
+  const hours = (now: Date | null, before: Date | null) =>
+    ((now ?? times.fetchedAt).getTime() - (before ?? previous.fetchedAt).getTime()) / 3_600_000;
+  const drops: { endpoint: "auctions" | "commodities"; message: string; hoursApart: number }[] = [];
+  if (summary.auctionCount < floor(previous.auctionCount)) {
+    drops.push({
+      endpoint: "auctions",
+      message: `only ${summary.auctionCount} auctions against ${previous.auctionCount} last time`,
+      hoursApart: hours(times.auctionsAt, previous.auctionsModifiedAt),
+    });
   }
+  if (summary.commodityCount < floor(previous.commodityCount)) {
+    drops.push({
+      endpoint: "commodities",
+      message: `only ${summary.commodityCount} commodities against ${previous.commodityCount} last time`,
+      hoursApart: hours(times.commoditiesAt, previous.commoditiesModifiedAt),
+    });
+  }
+  if (drops.length === 0) return null;
+  const hoursApart = Math.min(...drops.map((d) => d.hoursApart));
+  if (hoursApart < config.ratioGraceHours) {
+    throw new FeedRejected(
+      `${drops.map((d) => d.message).join("; ")} (accepted only once the last good data is ${config.ratioGraceHours} h old in Blizzard's time)`,
+    );
+  }
+  return { endpoints: drops.map((d) => d.endpoint), hoursApart: Math.round(hoursApart * 10) / 10 };
 }
 
 async function fetchAndWrite(opts: RunOptions, market: FeedMarket, marketId: number): Promise<MarketOutcome> {
@@ -128,13 +183,41 @@ async function fetchAndWrite(opts: RunOptions, market: FeedMarket, marketId: num
   auctions = { status: 304, lastModified: auctions.lastModified }; // drop the parsed body before the next one
   summarizer.addCommodities(checkCommodities(market, commodities.body));
   const commoditiesBytes = commodities.bytes;
-  const auctionsModifiedAt = auctions.lastModified;
-  const commoditiesModifiedAt = commodities.lastModified;
+  // A Last-Modified well ahead of our clock is not trusted: it would skip
+  // the ratio check and, sent back as If-Modified-Since, stall later runs.
+  const trusted = (endpoint: string, lm: Date | null): Date | null => {
+    if (lm === null || lm.getTime() <= fetchedAt.getTime() + MAX_CLOCK_SKEW_MS) return lm;
+    log("feed.bad_last_modified", { market: market.slug, endpoint, lastModified: lm.toISOString(), fetchedAt: fetchedAt.toISOString() });
+    return null;
+  };
+  const auctionsModifiedAt = trusted("auctions", auctions.lastModified);
+  const commoditiesModifiedAt = trusted("commodities", commodities.lastModified);
   commodities = { status: 304, lastModified: commoditiesModifiedAt };
   const summary = summarizer.finish();
   const rssAfterParse = mib();
 
-  checkPlausible(summary, previous, market, config);
+  const override = checkPlausible(summary, previous, market, config, {
+    auctionsAt: auctionsModifiedAt,
+    commoditiesAt: commoditiesModifiedAt,
+    fetchedAt,
+  });
+  if (override) {
+    log("feed.ratio_override", {
+      market: market.slug,
+      house: market.houseId,
+      endpoints: override.endpoints,
+      auctions: summary.auctionCount,
+      previousAuctions: previous!.auctionCount,
+      commodities: summary.commodityCount,
+      previousCommodities: previous!.commodityCount,
+      previousAuctionsAt: previous!.auctionsModifiedAt?.toISOString() ?? null,
+      previousCommoditiesAt: previous!.commoditiesModifiedAt?.toISOString() ?? null,
+      auctionsAt: auctionsModifiedAt?.toISOString() ?? null,
+      commoditiesAt: commoditiesModifiedAt?.toISOString() ?? null,
+      hoursApart: override.hoursApart,
+      note: `a drop below FEED_MIN_RATIO accepted: the last good data is at least ${config.ratioGraceHours} h older than this data`,
+    });
+  }
   if (summary.multiBonus > 0) {
     log("feed.multi_bonus", { market: market.slug, skipped: summary.multiBonus, note: "auctions with more than one bonus id are left out of the summary" });
   }
