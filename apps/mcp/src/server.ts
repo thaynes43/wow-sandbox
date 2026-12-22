@@ -2,14 +2,15 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Database } from "@wow/db";
 import { SITE_NAME } from "@wow/site";
 import { registerAuctionTools } from "./tools/auctions.js";
+import { registerCraftingTools } from "./tools/crafting.js";
 import { registerFavorTools } from "./tools/favor.js";
 
 // One MCP server for the whole site. Each tool family registers itself here
-// and prefixes its tool names with its section (auctions_ and favor_ today).
+// and prefixes its tool names with its section (auctions_, favor_ and crafting_ today).
 
 export const INSTRUCTIONS = [
   `Read-only tools for ${SITE_NAME}, a site for a small group of World of Warcraft Forever players.`,
-  "Tool names start with their section: auctions_ tools cover auction house prices, favor_ tools cover Merchant's Favor: its rewards, the crates that earn it, and what to buy to fill them.",
+  "Tool names start with their section: auctions_ tools cover auction house prices, favor_ tools cover Merchant's Favor: its rewards, the crates that earn it, and what to buy to fill them. crafting_ tools cover trade skills: recipes, what they cost to make and what the result sells for.",
   "A market is a region, a ruleset and a faction. Prices are asking prices in copper (1g = 100s = 10000c), not sale prices. Each price names its source: Blizzard's auction API (say \"Source: Blizzard\" when you show it; up to 30 days of history) or uploaded scans (history has gaps when nobody scanned).",
   "Results marked sampleData are made up and must not be presented as real prices.",
 ].join(" ");
@@ -18,5 +19,6 @@ export function createMcpServer(db: Database): McpServer {
   const server = new McpServer({ name: "wowforever", title: SITE_NAME, version: "0.1.0" }, { instructions: INSTRUCTIONS });
   registerAuctionTools(server, db);
   registerFavorTools(server, db);
+  registerCraftingTools(server, db);
   return server;
 }

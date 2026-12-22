@@ -1,0 +1,27 @@
+{
+  "name": "@wow/crafting",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./data": "./src/data/index.ts",
+    "./types": "./src/data/types.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "import-recipes": "tsx src/scripts/import-recipes.ts"
+  },
+  "dependencies": {
+    "@wow/auctions": "workspace:*",
+    "@wow/db": "workspace:*"
+  },
+  "devDependencies": {
+    "@wow/config": "workspace:*",
+    "@wow/favor": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "embedded-postgres": "16.16.0-beta.19",
+    "tsx": "4.23.15"
+  }
+}

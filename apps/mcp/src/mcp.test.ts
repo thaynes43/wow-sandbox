@@ -17,6 +17,7 @@ import {
 import { createHash, randomBytes } from "node:crypto";
 import { buildApp } from "./app.js";
 import { AUCTION_TOOL_LIMITS } from "./tools/auctions.js";
+import { CRAFTING_TOOL_LIMITS } from "./tools/crafting.js";
 import { FAVOR_TOOL_LIMITS } from "./tools/favor.js";
 
 // The MCP server over HTTP against a seeded Postgres, with tokens minted by the
@@ -160,6 +161,10 @@ describe("tools", () => {
       "auctions_get_item_price",
       "auctions_list_markets",
       "auctions_search_items",
+      "crafting_list_professions",
+      "crafting_margins",
+      "crafting_price_recipe",
+      "crafting_search_recipes",
       "favor_list_crates",
       "favor_list_rewards",
       "favor_plan",
@@ -386,5 +391,57 @@ describe("favor tools", () => {
     expect((await callTool(token, "favor_plan", { rewards: [{ itemId: 1 }] })).text).toMatch(/favor_list_rewards/);
     expect((await callTool(token, "favor_plan", { favor: 10, owned: [{ itemId: 1, quantity: 1 }] })).text).toMatch(/favor_list_crates/);
     expect((await callTool(token, "favor_plan", { favor: 10, market: "eu-pvp-horde" })).text).toMatch(/auctions_list_markets/);
+  });
+});
+
+describe("crafting tools", () => {
+  let token: string;
+  beforeAll(async () => {
+    token = await mintToken();
+  });
+
+  it("lists the professions with the source, build and date of the recipes", async () => {
+    const { data } = await callTool(token, "crafting_list_professions");
+    const professions = data!.professions as { name: string; recipes: number }[];
+    expect(professions).toHaveLength(12);
+    expect(professions.every((p) => p.recipes > 0)).toBe(true);
+    expect(data!.sources).toMatchObject({ game: { build: expect.stringMatching(/^1\./), dated: expect.stringMatching(/^\d{4}-/) }, att: { license: expect.stringMatching(/MIT/) } });
+  });
+
+  it("searches recipes by material, profession and skill, within the cap", async () => {
+    const { data } = await callTool(token, "crafting_search_recipes", { query: "bolt of runecloth", profession: "Tailoring", skill: 210 });
+    const recipes = data!.recipes as { recipeId: number; name: string; skill: number; materials: { name: string; vendorPrice?: { copper: number } }[] }[];
+    expect(recipes.map((r) => r.name)).toEqual(expect.arrayContaining(["Bolt of Runecloth", "Runecloth Belt"]));
+    expect(recipes.every((r) => r.skill <= 210)).toBe(true);
+    expect(recipes.find((r) => r.name === "Runecloth Belt")!.materials.find((m) => m.name === "Rune Thread")).toMatchObject({ quantity: 1, vendorPrice: { copper: 5000 } });
+
+    const all = await callTool(token, "crafting_search_recipes", { limit: CRAFTING_TOOL_LIMITS.recipesMax });
+    expect(all.data!.recipes).toHaveLength(CRAFTING_TOOL_LIMITS.recipesMax);
+    expect(all.data).toMatchObject({ truncated: true });
+    const tooMany = await callTool(token, "crafting_search_recipes", { limit: 500 });
+    expect(tooMany.isError || tooMany.error).toBeTruthy();
+  });
+
+  it("gives margins within the cap, and a reason where there is none", async () => {
+    const { data } = await callTool(token, "crafting_margins", { profession: "Tailoring", limit: CRAFTING_TOOL_LIMITS.marginsMax });
+    const crafts = data!.crafts as { margin: { copper: number } | null; why?: string }[];
+    expect(crafts).toHaveLength(CRAFTING_TOOL_LIMITS.marginsMax);
+    expect(data).toMatchObject({ market: "us-normal-alliance", cutPercent: 5, sampleData: true, priceSources: ["seed"], truncated: true });
+    expect(crafts.every((c) => (c.margin === null) === (c.why !== undefined))).toBe(true);
+    expect(crafts.some((c) => c.margin !== null)).toBe(true);
+    const next = await callTool(token, "crafting_margins", { profession: "Tailoring", limit: 1, offset: 1 });
+    expect((next.data!.crafts as unknown[])[0]).toEqual(crafts[1]);
+    const wrong = await callTool(token, "crafting_margins", { profession: "Poisons" });
+    expect(wrong.isError || wrong.error).toBeTruthy();
+  });
+
+  it("prices one recipe down to its materials", async () => {
+    const { data } = await callTool(token, "crafting_price_recipe", { recipeId: 18402, crafts: 2 });
+    const materials = data!.materials as { name: string; quantity: number; how: string; cost: { copper: number } }[];
+    expect(materials.map((m) => [m.name, m.quantity])).toEqual([["Bolt of Runecloth", 6], ["Rune Thread", 2]]);
+    expect(materials[1]).toMatchObject({ how: "buy", fromVendor: 2, cost: { copper: 10_000 } });
+    expect(data!.materialCost).toEqual({ copper: materials.reduce((sum, m) => sum + m.cost.copper, 0), text: expect.any(String) });
+    expect((await callTool(token, "crafting_price_recipe", { recipeId: 1 })).isError).toBe(true);
+    expect((await callTool(token, "crafting_price_recipe", { recipeId: 18402, market: "nowhere" })).isError).toBe(true);
   });
 });

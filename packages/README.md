@@ -11,5 +11,6 @@ Code shared by the apps, one folder per package. Packages ship TypeScript source
 | `oauth` | site-wide | The authorization server MCP clients use, ported from Cigar Journal |
 | `auctions` | auctions | The `auctions` schema's tables, read queries, item details (`src/details.ts`), money formatting, seed data, the API-data purge and the Blizzard feed (`src/feed/`) |
 | `favor` | favor | The checked facts about Waylaid Crates and Merchant's Favor rewards, and the planner. No tables |
+| `crafting` | crafting | Every profession's recipes as a data file, the import that rebuilds it for a new game build, vendor prices, and the margin calculation. No tables ([ADR-007](../docs/adr/007-recipes-and-crafting-margins.md)) |
 
-Site-wide packages never import a tool's package. A new tool gets its own package and, when it stores anything, its own Postgres schema. A tool may read another tool's package: `favor` gets its prices and item details from `auctions`.
+Site-wide packages never import a tool's package. A new tool gets its own package and, when it stores anything, its own Postgres schema. A tool may read another tool's package: `favor` gets its prices and item details from `auctions`, and `crafting` its prices.

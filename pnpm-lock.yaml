@@ -187,6 +187,9 @@ importers:
       '@wow/auctions':
         specifier: workspace:*
         version: link:../../packages/auctions
+      '@wow/crafting':
+        specifier: workspace:*
+        version: link:../../packages/crafting
       '@wow/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -209,6 +212,9 @@ importers:
       '@wow/auctions':
         specifier: workspace:*
         version: link:../../packages/auctions
+      '@wow/crafting':
+        specifier: workspace:*
+        version: link:../../packages/crafting
       '@wow/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -252,6 +258,9 @@ importers:
       '@wow/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@wow/crafting':
+        specifier: workspace:*
+        version: link:../../packages/crafting
       '@wow/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -369,6 +378,31 @@ importers:
       vitest:
         specifier: ^4.1.0
         version: 4.1.11(@types/node@24.19.5)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/crafting:
+    dependencies:
+      '@wow/auctions':
+        specifier: workspace:*
+        version: link:../auctions
+      '@wow/db':
+        specifier: workspace:*
+        version: link:../db
+    devDependencies:
+      '@wow/config':
+        specifier: workspace:*
+        version: link:../config
+      '@wow/favor':
+        specifier: workspace:*
+        version: link:../favor
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      embedded-postgres:
+        specifier: 16.16.0-beta.19
+        version: 16.16.0-beta.19
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
 
   packages/db:
     dependencies:
