@@ -654,7 +654,7 @@ export async function exchangeRefreshToken(
   // Every refresh is a chance to notice removal from the group.
   await requireAccess(checkAccess, rec.userId, client.clientId);
 
-  return db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     // Atomically mark this token spent; losing the race means concurrent reuse.
     const rotated = await tx
       .update(oauthRefreshToken)
@@ -667,11 +667,7 @@ export async function exchangeRefreshToken(
         ),
       )
       .returning({ id: oauthRefreshToken.id });
-    if (rotated.length === 0) {
-      await revokeFamily(tx, rec.familyId);
-      authEvent("refresh_replayed", { clientId: client.clientId, family: rec.familyId });
-      throw invalidGrant("Refresh token already used");
-    }
+    if (rotated.length === 0) return { replayed: true as const };
     const tokens = await issueTokenPair(tx, {
       clientId: client.clientId,
       userId: rec.userId,
@@ -686,8 +682,17 @@ export async function exchangeRefreshToken(
       scopes: grantedScopes,
       oldRefreshToken: mask(refreshToken),
     });
-    return tokens;
+    return { replayed: false as const, tokens };
   });
+
+  if (outcome.replayed) {
+    // Revoke after the transaction: a throw inside it would roll the
+    // revocation back.
+    await revokeFamily(db, rec.familyId);
+    authEvent("refresh_replayed", { clientId: client.clientId, family: rec.familyId });
+    throw invalidGrant("Refresh token already used");
+  }
+  return outcome.tokens;
 }
 
 // ---- revocation (RFC 7009) --------------------------------------------------

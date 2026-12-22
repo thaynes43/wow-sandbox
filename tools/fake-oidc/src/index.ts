@@ -38,8 +38,8 @@ export interface FakeOidc {
   personas: Map<string, Persona>;
   /** Make the next refresh of every grant for this persona fail with invalid_grant. */
   revokeGrants: (personaId: string) => void;
-  /** Make the token endpoint fail with 503 (an outage). */
-  setOutage: (down: boolean) => void;
+  /** Make the token endpoint fail with 503, or drop userinfo connections (an outage). */
+  setOutage: (down: boolean, endpoint?: "token" | "userinfo") => void;
   stop: () => Promise<void>;
 }
 
@@ -101,7 +101,7 @@ export async function startFakeOidc(options: FakeOidcOptions): Promise<FakeOidc>
   const codes = new Map<string, CodeRecord>();
   const accessTokens = new Map<string, { personaId: string; expiresAt: number }>();
   const refreshTokens = new Map<string, GrantRecord>();
-  let outage = false;
+  const outage = { token: false, userinfo: false };
   const issuerPath = options.issuerPath ?? "/application/o/wowforever/";
   let issuer = "";
 
@@ -237,7 +237,7 @@ export async function startFakeOidc(options: FakeOidcOptions): Promise<FakeOidc>
       }
 
       if (path === "/application/o/token/" && req.method === "POST") {
-        if (outage) {
+        if (outage.token) {
           json(res, 503, { error: "temporarily_unavailable" });
           return;
         }
@@ -282,6 +282,11 @@ export async function startFakeOidc(options: FakeOidcOptions): Promise<FakeOidc>
       }
 
       if (path === "/application/o/userinfo/") {
+        if (outage.userinfo) {
+          // A network failure, not an HTTP error: the caller's fetch throws.
+          req.socket.destroy();
+          return;
+        }
         const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
         const record = accessTokens.get(token);
         const persona = record && record.expiresAt > Date.now() ? personas.get(record.personaId) : undefined;
@@ -310,8 +315,8 @@ export async function startFakeOidc(options: FakeOidcOptions): Promise<FakeOidc>
     revokeGrants: (personaId) => {
       for (const grant of refreshTokens.values()) if (grant.personaId === personaId) grant.revoked = true;
     },
-    setOutage: (down) => {
-      outage = down;
+    setOutage: (down, endpoint = "token") => {
+      outage[endpoint] = down;
     },
     stop: () =>
       new Promise<void>((resolve) => {

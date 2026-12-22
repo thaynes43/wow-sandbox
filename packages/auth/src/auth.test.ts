@@ -98,6 +98,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await pg.db.execute(sql`TRUNCATE users, rate_limit CASCADE`);
   idp.setOutage(false);
+  idp.setOutage(false, "userinfo");
   idp.personas.get("member")!.groups = [GROUP, "other"];
 });
 
@@ -213,6 +214,25 @@ describe("removal from the group", () => {
     idp.setOutage(false);
     const recovered = await runtime.getViewer(new Headers({ cookie: cookieHeader(jar) }));
     expect(recovered.status).toBe("signed_in");
+  });
+
+  it("keeps the rotated grant when only userinfo is down, so the outage revokes nothing", async () => {
+    // The token endpoint spends the old refresh token and returns a new one;
+    // then userinfo fails. Losing the new token here would turn the next check
+    // into invalid_grant and a revocation.
+    const { jar } = await signIn("member");
+    const before = (await pg.db.select({ t: account.refreshToken }).from(account))[0]!.t;
+    idp.setOutage(true, "userinfo");
+    await ageMembership("member@example.test", 6);
+    const during = await runtime.getViewer(new Headers({ cookie: cookieHeader(jar) }));
+    expect(during.status).toBe("unavailable");
+    const saved = (await pg.db.select({ t: account.refreshToken }).from(account))[0]!.t;
+    expect(saved).not.toBe(before);
+
+    idp.setOutage(false, "userinfo");
+    const recovered = await runtime.getViewer(new Headers({ cookie: cookieHeader(jar) }));
+    expect(recovered.status).toBe("signed_in");
+    expect(await pg.db.select().from(session)).toHaveLength(1);
   });
 });
 

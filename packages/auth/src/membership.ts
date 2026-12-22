@@ -103,89 +103,107 @@ export function createMembershipChecker(deps: MembershipDeps) {
     if (first.length === 0) return "revoked";
     if (isFresh(first[0]!.checkedAt, maxAgeMs)) return "ok";
 
-    let outcome: { result: MembershipResult; revokeReason?: string };
+    type Outcome = { result: MembershipResult; revokeReason?: string };
+    let outcome: Outcome;
     try {
-      outcome = await deps.db.transaction(async (tx) => {
-        // Lock the user row so concurrent requests make one upstream call, and
-        // one refresh-token rotation, between them.
-        const locked = await tx.execute<{ membership_checked_at: Date | null }>(
-          sql`SELECT membership_checked_at FROM users WHERE id = ${userId} FOR UPDATE`,
-        );
-        const lockedRow = locked.rows[0];
-        if (!lockedRow) return { result: "revoked" as const };
-        const checkedAt = lockedRow.membership_checked_at ? new Date(lockedRow.membership_checked_at) : null;
-        if (isFresh(checkedAt, maxAgeMs)) return { result: "ok" as const };
+      // Step 1, in one transaction: lock the user row (so concurrent requests
+      // serialise their refresh-token rotations), use the stored Authentik grant,
+      // and save a rotated refresh token. The transaction commits before
+      // anything else can fail, because Authentik has already spent the old token.
+      const step1 = await deps.db.transaction(
+        async (tx): Promise<Outcome | { accessToken: string; accountId: string }> => {
+          const locked = await tx.execute<{ membership_checked_at: Date | null }>(
+            sql`SELECT membership_checked_at FROM users WHERE id = ${userId} FOR UPDATE`,
+          );
+          const lockedRow = locked.rows[0];
+          if (!lockedRow) return { result: "revoked" };
+          const checkedAt = lockedRow.membership_checked_at ? new Date(lockedRow.membership_checked_at) : null;
+          if (isFresh(checkedAt, maxAgeMs)) return { result: "ok" };
 
-        const rows = await tx
-          .select({ id: account.id, accountId: account.accountId, refreshToken: account.refreshToken })
-          .from(account)
-          .where(and(eq(account.userId, userId), eq(account.providerId, AUTHENTIK_PROVIDER_ID)))
-          .limit(1);
-        const linked = rows[0];
-        if (!linked?.refreshToken) return { result: "revoked" as const, revokeReason: "no_upstream_grant" };
+          const rows = await tx
+            .select({ id: account.id, accountId: account.accountId, refreshToken: account.refreshToken })
+            .from(account)
+            .where(and(eq(account.userId, userId), eq(account.providerId, AUTHENTIK_PROVIDER_ID)))
+            .limit(1);
+          const linked = rows[0];
+          if (!linked?.refreshToken) return { result: "revoked", revokeReason: "no_upstream_grant" };
 
-        const key = await deps.secretKey();
-        let refreshToken: string;
-        try {
-          refreshToken = await symmetricDecrypt({ key, data: linked.refreshToken });
-        } catch {
-          return { result: "revoked" as const, revokeReason: "upstream_grant_unreadable" };
-        }
-
-        const endpoints = await getDiscovery();
-        const tokenRes = await doFetch(endpoints.token_endpoint, {
-          method: "POST",
-          headers: {
-            "content-type": "application/x-www-form-urlencoded",
-            authorization: `Basic ${Buffer.from(
-              `${encodeURIComponent(deps.config.oidc.clientId)}:${encodeURIComponent(deps.config.oidc.clientSecret)}`,
-            ).toString("base64")}`,
-          },
-          body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }),
-          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-        });
-        if (!tokenRes.ok) {
-          const body = (await tokenRes.json().catch(() => ({}))) as { error?: unknown };
-          // invalid_grant: the grant is gone (user deactivated, token revoked or
-          // expired). Anything else is our problem or Authentik's, not the user's.
-          if (tokenRes.status === 400 && body.error === "invalid_grant") {
-            return { result: "revoked" as const, revokeReason: "upstream_invalid_grant" };
+          const key = await deps.secretKey();
+          let refreshToken: string;
+          try {
+            refreshToken = await symmetricDecrypt({ key, data: linked.refreshToken });
+          } catch {
+            return { result: "revoked", revokeReason: "upstream_grant_unreadable" };
           }
-          authLog("membership_check_failed", { userId, status: tokenRes.status, error: String(body.error ?? "") });
-          return { result: "unavailable" as const };
-        }
-        const tokens = (await tokenRes.json()) as { access_token?: unknown; refresh_token?: unknown };
-        if (typeof tokens.access_token !== "string") return { result: "unavailable" as const };
 
-        // Store a rotated refresh token before anything else can fail.
-        if (typeof tokens.refresh_token === "string" && tokens.refresh_token !== refreshToken) {
-          await tx
-            .update(account)
-            .set({ refreshToken: await symmetricEncrypt({ key, data: tokens.refresh_token }), updatedAt: new Date() })
-            .where(eq(account.id, linked.id));
-        }
+          const endpoints = await getDiscovery();
+          const tokenRes = await doFetch(endpoints.token_endpoint, {
+            method: "POST",
+            headers: {
+              "content-type": "application/x-www-form-urlencoded",
+              authorization: `Basic ${Buffer.from(
+                `${encodeURIComponent(deps.config.oidc.clientId)}:${encodeURIComponent(deps.config.oidc.clientSecret)}`,
+              ).toString("base64")}`,
+            },
+            body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }),
+            signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+          });
+          if (!tokenRes.ok) {
+            const body = (await tokenRes.json().catch(() => ({}))) as { error?: unknown };
+            // invalid_grant: the grant is gone (user deactivated, token revoked or
+            // expired). Anything else is our problem or Authentik's, not the user's.
+            if (tokenRes.status === 400 && body.error === "invalid_grant") {
+              return { result: "revoked", revokeReason: "upstream_invalid_grant" };
+            }
+            authLog("membership_check_failed", { userId, status: tokenRes.status, error: String(body.error ?? "") });
+            return { result: "unavailable" };
+          }
+          const tokens = (await tokenRes.json().catch(() => ({}))) as { access_token?: unknown; refresh_token?: unknown };
 
+          // Save a rotated refresh token first, before any early return.
+          if (typeof tokens.refresh_token === "string" && tokens.refresh_token !== refreshToken) {
+            await tx
+              .update(account)
+              .set({ refreshToken: await symmetricEncrypt({ key, data: tokens.refresh_token }), updatedAt: new Date() })
+              .where(eq(account.id, linked.id));
+          }
+          if (typeof tokens.access_token !== "string") {
+            authLog("membership_check_failed", { userId, step: "token_response" });
+            return { result: "unavailable" };
+          }
+          return { accessToken: tokens.access_token, accountId: linked.accountId };
+        },
+      );
+
+      if ("result" in step1) {
+        outcome = step1;
+      } else {
+        // Step 2, outside the transaction: read the current claims. A failure
+        // here leaves the saved grant in place, so the next check can retry.
+        const endpoints = await getDiscovery();
         const infoRes = await doFetch(endpoints.userinfo_endpoint, {
-          headers: { authorization: `Bearer ${tokens.access_token}` },
+          headers: { authorization: `Bearer ${step1.accessToken}` },
           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
         if (!infoRes.ok) {
           authLog("membership_check_failed", { userId, status: infoRes.status, step: "userinfo" });
-          return { result: "unavailable" as const };
+          outcome = { result: "unavailable" };
+        } else {
+          const claims = (await infoRes.json()) as Record<string, unknown>;
+          const verdict = checkGroups(claims, deps.config.allowedGroup);
+          if (String(claims.sub ?? "") !== step1.accountId) {
+            outcome = { result: "revoked", revokeReason: "subject_mismatch" };
+          } else if (!verdict.ok) {
+            outcome = { result: "revoked", revokeReason: verdict.reason };
+          } else {
+            await deps.db.update(users).set({ membershipCheckedAt: new Date() }).where(eq(users.id, userId));
+            outcome = { result: "ok" };
+          }
         }
-        const claims = (await infoRes.json()) as Record<string, unknown>;
-        if (String(claims.sub ?? "") !== linked.accountId) {
-          return { result: "revoked" as const, revokeReason: "subject_mismatch" };
-        }
-        const verdict = checkGroups(claims, deps.config.allowedGroup);
-        if (!verdict.ok) return { result: "revoked" as const, revokeReason: verdict.reason };
-
-        await tx.update(users).set({ membershipCheckedAt: new Date() }).where(eq(users.id, userId));
-        return { result: "ok" as const };
-      });
+      }
     } catch (error) {
       // Network failure, timeout, or discovery trouble: refuse this request,
-      // revoke nothing.
+      // revoke nothing. A rotated grant saved in step 1 stays saved.
       authLog("membership_check_failed", {
         userId,
         error: error instanceof Error ? error.name : "unknown",

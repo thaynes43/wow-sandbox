@@ -158,6 +158,27 @@ describe("tokens", () => {
     expect((await validateAccessToken(db, second.access_token)).ok).toBe(false);
   });
 
+  it("revokes the whole family when two refreshes race with the same token", async () => {
+    const client = await newClient();
+    const { code, verifier } = await authorize(client);
+    const first = await exchangeAuthorizationCode(db, { client, code, codeVerifier: verifier, checkAccess: allow });
+    // Both calls pass the up-front checks; one wins the conditional update.
+    const results = await Promise.allSettled([
+      exchangeRefreshToken(db, { client, refreshToken: first.refresh_token!, checkAccess: allow }),
+      exchangeRefreshToken(db, { client, refreshToken: first.refresh_token!, checkAccess: allow }),
+    ]);
+    const won = results.filter((r) => r.status === "fulfilled");
+    const lost = results.filter((r) => r.status === "rejected");
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect(((lost[0] as PromiseRejectedResult).reason as OAuthError).code).toBe("invalid_grant");
+    // Reuse is a theft signal: the winner's fresh tokens die with the family.
+    const winner = (won[0] as PromiseFulfilledResult<{ access_token: string }>).value;
+    expect(await validateAccessToken(db, winner.access_token)).toEqual({ ok: false, error: "invalid_token" });
+    const family = await db.select().from(oauthRefreshToken).where(eq(oauthRefreshToken.clientId, client.clientId));
+    expect(family.every((r) => r.revokedAt)).toBe(true);
+  });
+
   it("refuses a refresh when membership has ended, and when it cannot be confirmed", async () => {
     const client = await newClient();
     const { code, verifier } = await authorize(client);
