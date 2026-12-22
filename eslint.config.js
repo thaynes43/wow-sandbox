@@ -30,8 +30,9 @@ export default [
           paths: [
             { name: "@wow/fake-oidc", message: "tools/fake-oidc is for tests and pnpm dev only." },
             { name: "@wow/auctions", message: "Site-wide code must not depend on a tool section." },
+            { name: "@wow/favor", message: "Site-wide code must not depend on a tool section." },
           ],
-          patterns: [{ group: ["@wow/auctions/*", "**/auctions/**"], message: "Site-wide code must not depend on a tool section." }],
+          patterns: [{ group: ["@wow/auctions/*", "@wow/favor/*", "**/auctions/**", "**/favor/**"], message: "Site-wide code must not depend on a tool section." }],
         },
       ],
     },

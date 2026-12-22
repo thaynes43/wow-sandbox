@@ -87,6 +87,13 @@ export const SEED_ITEMS: SeedItem[] = [
       { id: 1302, name: "of the Tiger", factor: 1.4 },
     ],
   },
+  // A few Waylaid Crates and what fills them, so the Merchant's Favor page has a plan to show.
+  { id: 2841, name: "Bronze Bar", quality: 1, base: 95, stack: true },
+  { id: 8172, name: "Cured Thick Hide", quality: 1, base: 2_100, stack: true },
+  { id: 248703, name: "Waylaid Crate: Apprentice Ingots", quality: 2, base: 1_400, stack: true },
+  { id: 248688, name: "Waylaid Crate: Journeyman Textiles", quality: 1, base: 700, stack: true },
+  { id: 248698, name: "Waylaid Crate: Artisan Textiles", quality: 1, base: 1_100, stack: true },
+  { id: 248711, name: "Waylaid Crate: Artisan Fabrics", quality: 2, base: 3_900, stack: true },
 ];
 
 /** Deterministic pseudo-random numbers (mulberry32), so every seed run matches. */

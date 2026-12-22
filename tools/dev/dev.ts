@@ -7,14 +7,17 @@ import { defaultPersonas, startFakeOidc } from "@wow/fake-oidc";
 // `pnpm dev`: the whole site on this machine with nothing real in it. A
 // throwaway Postgres with the made-up seed data, the stand-in Authentik
 // (pick a made-up person on its page), the web app on :3000 and the MCP
-// server on :8081. Everything is discarded on exit.
+// server on :8081. Everything is discarded on exit. To run a second one beside
+// it, set DEV_WEB_PORT, DEV_MCP_PORT and FAKE_OIDC_PORT (default 9400).
 
 if (process.env.NODE_ENV === "production") {
   console.error("pnpm dev is for development only");
   process.exit(1);
 }
 
-const SITE_URL = "http://localhost:3000";
+const WEB_PORT = process.env.DEV_WEB_PORT ?? "3000";
+const MCP_PORT = process.env.DEV_MCP_PORT ?? "8081";
+const SITE_URL = `http://localhost:${WEB_PORT}`;
 const GROUP = "wowforever";
 const CLIENT = { clientId: "wowforever-dev", clientSecret: randomBytes(16).toString("hex") };
 
@@ -42,8 +45,8 @@ const env = {
 };
 
 const children: ChildProcess[] = [
-  spawn("pnpm", ["--filter", "@wow/web", "exec", "next", "dev", "--webpack", "--port", "3000"], { env, stdio: "inherit" }),
-  spawn("pnpm", ["--filter", "@wow/mcp", "exec", "tsx", "src/index.ts"], { env: { ...env, PORT: "8081" }, stdio: "inherit" }),
+  spawn("pnpm", ["--filter", "@wow/web", "exec", "next", "dev", "--webpack", "--port", WEB_PORT], { env, stdio: "inherit" }),
+  spawn("pnpm", ["--filter", "@wow/mcp", "exec", "tsx", "src/index.ts"], { env: { ...env, PORT: MCP_PORT }, stdio: "inherit" }),
 ];
 
 let stopping = false;

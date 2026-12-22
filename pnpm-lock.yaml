@@ -193,6 +193,9 @@ importers:
       '@wow/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@wow/favor':
+        specifier: workspace:*
+        version: link:../../packages/favor
       '@wow/oauth':
         specifier: workspace:*
         version: link:../../packages/oauth
@@ -233,6 +236,9 @@ importers:
       '@wow/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@wow/favor':
+        specifier: workspace:*
+        version: link:../../packages/favor
       '@wow/oauth':
         specifier: workspace:*
         version: link:../../packages/oauth
@@ -369,6 +375,19 @@ importers:
       embedded-postgres:
         specifier: 16.16.0-beta.19
         version: 16.16.0-beta.19
+
+  packages/favor:
+    dependencies:
+      '@wow/auctions':
+        specifier: workspace:*
+        version: link:../auctions
+      '@wow/db':
+        specifier: workspace:*
+        version: link:../db
+    devDependencies:
+      '@wow/config':
+        specifier: workspace:*
+        version: link:../config
 
   packages/oauth:
     dependencies:

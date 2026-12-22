@@ -36,12 +36,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           Skip to content
         </a>
         <header className="border-b border-line bg-surface">
-          <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-4 sm:gap-5">
-            <Link href="/" className="shrink-0 font-semibold tracking-tight text-fg no-underline">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 px-4 sm:h-14 sm:flex-nowrap sm:gap-x-5">
+            <Link href="/" className="flex h-14 shrink-0 items-center font-semibold tracking-tight text-fg no-underline">
               {SITE_NAME}
             </Link>
             {viewer ? (
-              <nav aria-label="Sections" className="min-w-0">
+              <nav aria-label="Sections" className="order-last -mx-2.5 w-full overflow-x-auto pb-2 sm:order-none sm:mx-0 sm:w-auto sm:pb-0">
                 <NavLinks sections={SECTIONS} />
               </nav>
             ) : null}
