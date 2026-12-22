@@ -8,9 +8,10 @@ import type { Crate, Material, SourceId } from "./types.js";
 // accepts: exactly one of them fills it, and which one makes no difference to
 // the favor. The filled crate is a different item (`sealedItemId`) that binds.
 
-// The Artisan amounts are the same in every source, but three current sites
-// (outof.games, gamingcy, timesaver) say no player has reported them yet.
-const FAVOR_SOURCES: SourceId[] = ["wow-professions", "rankedboost-crates", "wiki-sealed-crate"];
+const FAVOR_SOURCES: SourceId[] = ["wow-professions", "rankedboost-crates", "wiki-sealed-crate", "wow-pilot"];
+// Some sites still call the Artisan amounts unconfirmed for want of a player
+// report. WoW Pilot has one, from 2026-11-12, and nobody gives other numbers.
+const ARTISAN_FAVOR_SOURCES: SourceId[] = ["wow-pilot", "wow-professions", "bald-gg", "rankedboost-crates", "wiki-sealed-crate"];
 const CONTENTS_SOURCES: SourceId[] = ["method-crates", "rankedboost-crates", "crate-tooltip"];
 
 export const CRATES: Crate[] = [
@@ -291,7 +292,7 @@ export const CRATES: Crate[] = [
     quality: 1,
     minLevel: 35,
     favor: 20,
-    favorStatus: "unconfirmed",
+    favorStatus: "confirmed",
     sealedItemId: 248768,
     fills: [
       { itemId: 13464, quantity: 10 }, // Golden Sansam
@@ -301,7 +302,7 @@ export const CRATES: Crate[] = [
       { itemId: 8846, quantity: 10 }, // Gromsblood
     ],
     contentsStatus: "confirmed",
-    favorSources: FAVOR_SOURCES,
+    favorSources: ARTISAN_FAVOR_SOURCES,
     contentsSources: CONTENTS_SOURCES,
     checked: "2026-12-22",
   },
@@ -313,7 +314,7 @@ export const CRATES: Crate[] = [
     quality: 1,
     minLevel: 35,
     favor: 20,
-    favorStatus: "unconfirmed",
+    favorStatus: "confirmed",
     sealedItemId: 248768,
     fills: [
       { itemId: 13463, quantity: 20 }, // Dreamfoil
@@ -322,7 +323,7 @@ export const CRATES: Crate[] = [
       { itemId: 13467, quantity: 20 }, // Icecap
     ],
     contentsStatus: "confirmed",
-    favorSources: FAVOR_SOURCES,
+    favorSources: ARTISAN_FAVOR_SOURCES,
     contentsSources: CONTENTS_SOURCES,
     checked: "2026-12-22",
   },
@@ -334,7 +335,7 @@ export const CRATES: Crate[] = [
     quality: 1,
     minLevel: 35,
     favor: 20,
-    favorStatus: "unconfirmed",
+    favorStatus: "confirmed",
     sealedItemId: 248768,
     fills: [
       { itemId: 7911, quantity: 10 }, // Truesilver Ore
@@ -342,7 +343,7 @@ export const CRATES: Crate[] = [
       { itemId: 11099, quantity: 20 }, // Dark Iron Ore
     ],
     contentsStatus: "confirmed",
-    favorSources: FAVOR_SOURCES,
+    favorSources: ARTISAN_FAVOR_SOURCES,
     contentsSources: CONTENTS_SOURCES,
     checked: "2026-12-22",
   },
@@ -354,7 +355,7 @@ export const CRATES: Crate[] = [
     quality: 1,
     minLevel: 35,
     favor: 20,
-    favorStatus: "unconfirmed",
+    favorStatus: "confirmed",
     sealedItemId: 248768,
     fills: [
       { itemId: 14047, quantity: 40 }, // Runecloth
@@ -362,7 +363,7 @@ export const CRATES: Crate[] = [
       { itemId: 8170, quantity: 20 }, // Rugged Leather
     ],
     contentsStatus: "confirmed",
-    favorSources: FAVOR_SOURCES,
+    favorSources: ARTISAN_FAVOR_SOURCES,
     contentsSources: CONTENTS_SOURCES,
     checked: "2026-12-22",
   },
@@ -374,7 +375,7 @@ export const CRATES: Crate[] = [
     quality: 1,
     minLevel: 35,
     favor: 20,
-    favorStatus: "unconfirmed",
+    favorStatus: "confirmed",
     sealedItemId: 248768,
     fills: [
       { itemId: 11176, quantity: 20 }, // Dream Dust
@@ -383,7 +384,7 @@ export const CRATES: Crate[] = [
       { itemId: 14344, quantity: 2 }, // Large Brilliant Shard
     ],
     contentsStatus: "confirmed",
-    favorSources: FAVOR_SOURCES,
+    favorSources: ARTISAN_FAVOR_SOURCES,
     contentsSources: CONTENTS_SOURCES,
     checked: "2026-12-22",
   },
@@ -578,14 +579,14 @@ export const CRATES: Crate[] = [
     quality: 2,
     minLevel: 35,
     favor: 40,
-    favorStatus: "unconfirmed",
+    favorStatus: "confirmed",
     sealedItemId: 248773,
     fills: [
       { itemId: 14048, quantity: 8 }, // Bolt of Runecloth
       { itemId: 8172, quantity: 2 }, // Cured Thick Hide
     ],
     contentsStatus: "confirmed",
-    favorSources: FAVOR_SOURCES,
+    favorSources: ARTISAN_FAVOR_SOURCES,
     contentsSources: CONTENTS_SOURCES,
     checked: "2026-12-22",
   },
@@ -597,7 +598,7 @@ export const CRATES: Crate[] = [
     quality: 2,
     minLevel: 35,
     favor: 40,
-    favorStatus: "unconfirmed",
+    favorStatus: "confirmed",
     sealedItemId: 248773,
     fills: [
       { itemId: 11371, quantity: 2 }, // Dark Iron Bar
@@ -605,7 +606,7 @@ export const CRATES: Crate[] = [
       { itemId: 12359, quantity: 20 }, // Thorium Bar
     ],
     contentsStatus: "confirmed",
-    favorSources: FAVOR_SOURCES,
+    favorSources: ARTISAN_FAVOR_SOURCES,
     contentsSources: CONTENTS_SOURCES,
     checked: "2026-12-22",
   },
@@ -617,7 +618,7 @@ export const CRATES: Crate[] = [
     quality: 2,
     minLevel: 35,
     favor: 40,
-    favorStatus: "unconfirmed",
+    favorStatus: "confirmed",
     sealedItemId: 248773,
     fills: [
       { itemId: 15994, quantity: 5 }, // Thorium Widget
@@ -625,7 +626,7 @@ export const CRATES: Crate[] = [
       { itemId: 16000, quantity: 2 }, // Thorium Tube
     ],
     contentsStatus: "confirmed",
-    favorSources: FAVOR_SOURCES,
+    favorSources: ARTISAN_FAVOR_SOURCES,
     contentsSources: CONTENTS_SOURCES,
     checked: "2026-12-22",
   },

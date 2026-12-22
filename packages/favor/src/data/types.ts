@@ -2,7 +2,10 @@ import type { SOURCES } from "./sources.js";
 
 export type SourceId = keyof typeof SOURCES;
 
-/** Confirmed: two or more independent sources agree and none current contradicts. */
+/**
+ * Confirmed: two or more independent sites agree. Where one differs, the
+ * record's `note` says so.
+ */
 export type Status = "confirmed" | "unconfirmed";
 
 export type Faction = "alliance" | "horde";

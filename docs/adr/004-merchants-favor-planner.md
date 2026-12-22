@@ -19,7 +19,7 @@ How it works in the game:
 `packages/favor/src/data` holds one record per crate and per reward: what it is, what it costs, its sources, the day it was checked, and whether it is confirmed.
 
 - Blizzard's API has no currency, vendor or recipe list for Forever, so it cannot supply the rewards or their costs.
-- **Confirmed** means two or more independent sites agree and no current one casts doubt. Anything else is **unconfirmed**, and the page and the MCP tools say so.
+- **Confirmed** means two or more independent sites agree; where one differs, the record's note says so. Anything else is **unconfirmed**, and the page and the MCP tools say so.
 - To correct a number, edit the record and set `checked`. Tests check the file for consistency.
 - The facts come from published guides, in our own words. Blizzard's item records were used once to check crate contents. No API response is stored, so the 30-day rule of ADR-001 is not touched.
 
@@ -56,5 +56,5 @@ Every kind of crate means another search, another material and another stack to 
 
 ## Open questions
 
-- **Q-01: favor for Artisan crates.** Every source says 20 for white and 40 for green, but three current sites say no player has reported it. Handing in one crate settles it.
+- **Q-01: favor for Artisan crates.** Answered 2026-12-22: 20 for white and 40 for green. WoW Pilot carries a player report from 2026-11-12, and wow-professions and bald.gg give the same.
 - **Q-02: a daily limit.** None is known. If one turns up, `LIMITS.cratesPerDay` makes plans say how many days they take.

@@ -43,7 +43,7 @@ export function Crates() {
                 <td className="px-3 py-2 text-right">
                   {crate.favorStatus === "unconfirmed" ? (
                     <span className="mr-2">
-                      <Unconfirmed title="Every source gives this amount, but no player report confirms it yet." />
+                      <Unconfirmed title="Our sources do not settle this amount yet." />
                     </span>
                   ) : null}
                   <span className="num">{crate.favor}</span>

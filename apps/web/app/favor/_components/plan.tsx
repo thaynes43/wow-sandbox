@@ -75,11 +75,7 @@ function Summary({ result, plan }: { result: FavorPlan; plan: PlanView }) {
       </p>
       <PriceNote result={result} oldest={plan.oldestPrice} />
       <LeftOut names={result.notListed.map((c) => c.name.replace("Waylaid Crate: ", ""))} />
-      {plan.crates.some((c) => !c.favorConfirmed) ? (
-        <p className="mt-3 rounded-md border border-note-line bg-note px-3 py-2 text-sm text-note-fg">
-          Favor for Artisan crates is unconfirmed. Hand in one before you buy the rest.
-        </p>
-      ) : null}
+      <UnconfirmedFavor names={plan.crates.filter((c) => !c.favorConfirmed).map((c) => c.name.replace("Waylaid Crate: ", ""))} />
     </div>
   );
 }
@@ -93,6 +89,15 @@ function PriceNote({ result, oldest }: { result: FavorPlan; oldest: Date | null 
       </span>
       {result.priceSources.includes("blizzard") ? <BlizzardSource /> : null}
       {result.priceSources.includes("seed") ? <SampleBadge /> : null}
+    </p>
+  );
+}
+
+function UnconfirmedFavor({ names }: { names: string[] }) {
+  if (names.length === 0) return null;
+  return (
+    <p className="mt-3 rounded-md border border-note-line bg-note px-3 py-2 text-sm text-note-fg">
+      Favor for {names.join(", ")} is unconfirmed. Hand in one before you buy the rest.
     </p>
   );
 }
@@ -199,7 +204,7 @@ function CrateSteps({ plan, faction }: { plan: PlanView; faction: Faction }) {
                 {h.favorConfirmed ? null : (
                   <>
                     {" "}
-                    <Unconfirmed title="Every source gives this amount, but no player report confirms it yet." />
+                    <Unconfirmed title="Our sources do not settle this amount yet." />
                   </>
                 )}
               </span>

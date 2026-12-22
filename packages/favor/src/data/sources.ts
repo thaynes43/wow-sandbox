@@ -41,6 +41,17 @@ const sources = {
     url: "https://warcraft.wiki.gg/wiki/A_Sealed_Crate",
     dated: "2026-12-07",
   },
+  "wow-pilot": {
+    name: "WoW Pilot",
+    url: "https://wow-pilot.cc/waylaid-crates",
+    dated: "2026-12-22",
+    note: "Its Artisan amounts are a player report by the author of Waylaid Auction Helper, 2026-11-12.",
+  },
+  "bald-gg": {
+    name: "bald.gg",
+    url: "https://bald.gg/wow-forever/blog/wow-forever-waylaid-crates",
+    dated: "2026-12-22",
+  },
   "wiki-vendors": {
     name: "Warcraft Wiki",
     url: "https://warcraft.wiki.gg/wiki/Gor%27mak",

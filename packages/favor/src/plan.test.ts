@@ -102,7 +102,7 @@ describe("a plan", () => {
 
   it("leaves out crates the character cannot open", () => {
     const cheapArtisan = [...PRICES, listed(ARTISAN, [[1, 50]]), listed(id("Bolt of Runecloth"), [[1, 500]])];
-    expect(planFavor(want([BELT]), cheapArtisan).plan!.crates[0]).toMatchObject({ itemId: ARTISAN, favorConfirmed: false });
+    expect(planFavor(want([BELT]), cheapArtisan).plan!.crates[0]).toMatchObject({ itemId: ARTISAN, favorConfirmed: true });
     expect(planFavor(want([BELT], { level: 34 }), cheapArtisan).plan!.crates[0]!.itemId).toBe(INGOTS);
   });
 });
@@ -214,6 +214,17 @@ describe("simple against cheapest", () => {
     const result = planFavor(want([BELT]), prices(30_000));
     expect(result.plan!.crates).toHaveLength(2);
     expect(result).toMatchObject({ cheapest: null, extraCost: 0 });
+  });
+});
+
+describe("an unconfirmed favor amount", () => {
+  const crate = CRATES.find((c) => c.itemId === INGOTS)!;
+  afterEach(() => void (crate.favorStatus = "confirmed"));
+  it("is marked on the crate and the hand-in", () => {
+    crate.favorStatus = "unconfirmed";
+    const { plan } = planFavor(want([BELT]), PRICES);
+    expect(plan!.crates.map((c) => c.favorConfirmed)).toEqual([false]);
+    expect(plan!.handIn.map((h) => h.favorConfirmed)).toEqual([false]);
   });
 });
 
