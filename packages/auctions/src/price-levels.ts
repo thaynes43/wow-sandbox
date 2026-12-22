@@ -37,7 +37,7 @@ export const PRICE_LEVEL_LIMITS = {
  * at the same moment is seen either before or after, never half.
  */
 export async function getLatestPriceLevels(
-  db: Database,
+  db: Pick<Database, "execute">,
   input: { marketId: number; itemIds: number[] },
 ): Promise<ItemPriceLevels[]> {
   const ids = [...new Set(input.itemIds.filter((id) => Number.isSafeInteger(id) && id > 0 && id <= 2_147_483_647))].slice(

@@ -5,7 +5,8 @@ import { SNAPSHOT_DATA_AT } from "./queries.js";
 
 // How many separate auctions stand behind an item's price levels. A price level
 // only says how many units are listed at a price; one seller can list 200 units
-// in one auction. Picks the same source as getLatestPriceLevels.
+// in one auction. Picks its source by the same rule as getLatestPriceLevels; to
+// be sure of the same snapshot, call both in one repeatable-read transaction.
 
 export interface ListingCount {
   itemId: number;
@@ -14,7 +15,7 @@ export interface ListingCount {
 }
 
 /** Auctions per item variant in the market's newest source with price levels, at most 500 items a call. */
-export async function getLatestListingCounts(db: Database, input: { marketId: number; itemIds: number[] }): Promise<ListingCount[]> {
+export async function getLatestListingCounts(db: Pick<Database, "execute">, input: { marketId: number; itemIds: number[] }): Promise<ListingCount[]> {
   const ids = [...new Set(input.itemIds.filter((id) => Number.isSafeInteger(id) && id > 0 && id <= 2_147_483_647))].slice(0, PRICE_LEVEL_LIMITS.itemIds);
   if (ids.length === 0) return [];
   const result = await db.execute(sql`

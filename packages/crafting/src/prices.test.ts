@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { findMarket, getLatestListingCounts, seedSampleData } from "@wow/auctions";
+import type { Database } from "@wow/db";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
 import { findRecipe } from "./data/index.js";
-import { priceProfession, priceRecipes } from "./prices.js";
+import { priceProfession, priceRecipes, readPrices } from "./prices.js";
 
 // The whole way from the database to a margin, on made-up prices: the seed's
 // scans for one market, a Blizzard snapshot written here for the other.
@@ -22,16 +23,28 @@ beforeAll(async () => {
   alliance = (await findMarket(pg.db, "us-normal-alliance"))!.id;
   horde = (await findMarket(pg.db, "us-normal-horde"))!.id;
 
-  const snapshot = await pg.db.execute(sql`
-    INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
-    VALUES (${horde}, now(), now() + interval '29 days') RETURNING id, fetched_at::text, expires_at::text`);
-  const { id, fetched_at: fetchedAt, expires_at: expiresAt } = snapshot.rows[0]!;
-  const rows: { item: number; suffix?: number; auctions: number; levels: [number, number][] }[] = [
+  await writeSnapshot([
     { item: BELT.makes!, auctions: 4, levels: [[20_000, 1], [21_000, 3]] },
     { item: BELT.makes!, suffix: 7001, auctions: 9, levels: [[10, 9]] },
     { item: CLOTH, auctions: 3, levels: [[100, 10], [200, 90]] },
     { item: BOLT, auctions: 2, levels: [[900, 40]] },
-  ];
+  ]);
+});
+afterAll(async () => pg?.stop());
+
+interface Listed {
+  item: number;
+  suffix?: number;
+  auctions: number;
+  levels: [unitPrice: number, quantity: number][];
+}
+
+/** A Blizzard snapshot for the Horde market, as of now. */
+async function writeSnapshot(rows: Listed[]): Promise<void> {
+  const snapshot = await pg.db.execute(sql`
+    INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
+    VALUES (${horde}, now(), now() + interval '29 days') RETURNING id, fetched_at::text, expires_at::text`);
+  const { id, fetched_at: fetchedAt, expires_at: expiresAt } = snapshot.rows[0]!;
   for (const r of rows) {
     const quantity = r.levels.reduce((sum, [, q]) => sum + q, 0);
     await pg.db.execute(sql`
@@ -43,8 +56,7 @@ beforeAll(async () => {
         VALUES (${id}, ${horde}, ${fetchedAt}, ${expiresAt}, ${r.item}, ${r.suffix ?? 0}, ${price}, ${q})`);
     }
   }
-});
-afterAll(async () => pg?.stop());
+}
 
 describe("auction counts", () => {
   it("come from the market's newest source with price levels", async () => {
@@ -107,5 +119,34 @@ describe("priceProfession", () => {
     expect(asOf).toBeNull();
     expect(sources).toEqual([]);
     expect(crafts.every((c) => c.margin === null)).toBe(true);
+  });
+});
+
+// Last, because it leaves a newer snapshot behind.
+describe("readPrices", () => {
+  it("reads prices and auction counts of the same snapshot when the feed writes in between", async () => {
+    let written = false;
+    const feedInBetween: Pick<Database, "transaction"> = {
+      transaction: (run, config) =>
+        pg.db.transaction(async (tx) => {
+          const execute = tx.execute.bind(tx) as Database["execute"];
+          tx.execute = (async (query: Parameters<Database["execute"]>[0]) => {
+            const result = await execute(query);
+            // After the first read, and committed before the second.
+            if (!written) await writeSnapshot([{ item: BELT.makes!, auctions: 1, levels: [[99_990_000, 1]] }]);
+            written = true;
+            return result;
+          }) as unknown as typeof tx.execute;
+          return run(tx);
+        }, config),
+    };
+    const before = await readPrices(feedInBetween, horde, [BELT.makes!]);
+    expect(written).toBe(true);
+    expect(before.levels.find((l) => l.suffixId === 0)!.levels[0]!.unitPrice).toBe(20_000);
+    expect(before.auctions!.get(BELT.makes!)).toBe(4);
+
+    const after = await readPrices(pg.db, horde, [BELT.makes!]);
+    expect(after.levels[0]!.levels[0]!.unitPrice).toBe(99_990_000);
+    expect(after.auctions!.get(BELT.makes!)).toBe(1);
   });
 });

@@ -20,19 +20,24 @@ export interface ProfessionRequest {
   ownOnly?: boolean;
 }
 
-export async function readPrices(db: Database, marketId: number, itemIds: number[]): Promise<CraftPrices> {
-  const levels: ItemPriceLevels[] = [];
-  const auctions = new Map<number, number>();
-  for (let i = 0; i < itemIds.length; i += PRICE_LEVEL_LIMITS.itemIds) {
-    const ids = itemIds.slice(i, i + PRICE_LEVEL_LIMITS.itemIds);
-    const [found, counts] = await Promise.all([
-      getLatestPriceLevels(db, { marketId, itemIds: ids }),
-      getLatestListingCounts(db, { marketId, itemIds: ids }),
-    ]);
-    levels.push(...found);
-    for (const c of counts) if (c.suffixId === 0) auctions.set(c.itemId, c.auctions);
-  }
-  return { levels, auctions };
+/**
+ * Price levels and auction counts of any number of items. All of it is read as
+ * of one moment, so a feed run in between cannot mix two snapshots.
+ */
+export async function readPrices(db: Pick<Database, "transaction">, marketId: number, itemIds: number[]): Promise<CraftPrices> {
+  return db.transaction(
+    async (tx) => {
+      const levels: ItemPriceLevels[] = [];
+      const auctions = new Map<number, number>();
+      for (let i = 0; i < itemIds.length; i += PRICE_LEVEL_LIMITS.itemIds) {
+        const batch = { marketId, itemIds: itemIds.slice(i, i + PRICE_LEVEL_LIMITS.itemIds) };
+        levels.push(...(await getLatestPriceLevels(tx, batch)));
+        for (const c of await getLatestListingCounts(tx, batch)) if (c.suffixId === 0) auctions.set(c.itemId, c.auctions);
+      }
+      return { levels, auctions };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 /** The recipes of the profession someone with this skill can learn. */
