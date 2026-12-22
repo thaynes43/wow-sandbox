@@ -23,6 +23,13 @@ export function BlizzardSource() {
   );
 }
 
+/** A scan that is missing listings: newest prices, not history (ADR-008). */
+export function PartialBadge() {
+  return (
+    <span className="inline-flex items-center rounded border border-line px-1.5 py-0.5 text-xs font-medium text-fg-2">Partial scan</span>
+  );
+}
+
 /** "Scanned 2 h ago", with the exact time on hover; flags scans older than a day. */
 export function ScanAge({ at, prefix = "Scanned" }: { at: Date; prefix?: string }) {
   const stale = isStale(at);

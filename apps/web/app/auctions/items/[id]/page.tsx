@@ -9,16 +9,18 @@ import {
   getItemHistory,
   getItemOverview,
   getItemPrices,
+  getItemRecords,
   variantLabel,
 } from "@wow/auctions";
 import { formatCount, formatDateTime } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
-import { BlizzardSource, ScanAge, SampleBadge } from "../../_components/badges";
+import { BlizzardSource, PartialBadge, ScanAge, SampleBadge } from "../../_components/badges";
 import { ItemCard } from "../../_components/item-card";
 import { ItemName } from "../../_components/item-name";
 import { MarketSwitcher } from "../../_components/market-switcher";
 import { Money } from "../../_components/money";
 import { PriceChart } from "../../_components/price-chart";
+import { Records } from "../../_components/records";
 import { param, resolveMarket } from "../../_lib/market";
 
 export const dynamic = "force-dynamic";
@@ -72,7 +74,7 @@ export default async function ItemPage({ params, searchParams }: { params: Param
   const scanDays = SCAN_RANGES.find((r) => r.days === Number(param(search.d)))?.days ?? 30;
 
   const details = await findItemDetails(db, item.id);
-  const [blizzard, blizzardHistory, prices, scanHistory] = market
+  const [blizzard, blizzardHistory, prices, scanHistory, records] = market
     ? await Promise.all([
         getBlizzardItemPrices(db, { itemId: item.id, marketId: market.id }),
         variant
@@ -80,8 +82,9 @@ export default async function ItemPage({ params, searchParams }: { params: Param
           : null,
         getItemPrices(db, { itemId: item.id, marketId: market.id }),
         variant ? getItemHistory(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id, days: scanDays }) : null,
+        variant ? getItemRecords(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id }) : null,
       ])
-    : [null, null, [], null];
+    : [null, null, [], null, null];
   const blizzardLatest = variant ? (blizzard?.variants.find((v) => v.suffixId === variant.suffixId) ?? null) : null;
   const latest = variant ? (prices.find((p) => p.suffixId === variant.suffixId) ?? null) : null;
   // Scan sections appear only where this item has scan data.
@@ -240,6 +243,7 @@ export default async function ItemPage({ params, searchParams }: { params: Param
               </span>
             ) : null}
             {sample ? <SampleBadge /> : null}
+            {latest && !latest.complete ? <PartialBadge /> : null}
             <span className="text-xs text-fg-3 sm:ml-auto">Asking prices per unit, not sales</span>
           </div>
           {latest ? (
@@ -274,6 +278,8 @@ export default async function ItemPage({ params, searchParams }: { params: Param
           )}
         </section>
       ) : null}
+
+      {records ? <Records records={records} /> : null}
 
       {hasScans && scanHistory ? (
         <section aria-labelledby="history" className="rounded-lg border border-line bg-surface p-4">

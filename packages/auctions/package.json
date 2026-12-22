@@ -8,7 +8,7 @@
     "./details": "./src/details.ts",
     "./feed": "./src/feed/index.ts",
     "./money": "./src/money.ts",
-    "./testing": "./src/testing/item-record.ts"
+    "./testing": "./src/testing/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

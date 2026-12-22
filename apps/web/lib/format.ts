@@ -30,6 +30,13 @@ export function formatDateTime(date: Date): string {
   return `${DATE_TIME.format(date)} UTC`;
 }
 
+const DATE = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+
+/** "Dec 22, 2026", in UTC. For dates that may be years back. */
+export function formatDate(date: Date): string {
+  return DATE.format(date);
+}
+
 const INTEGER = new Intl.NumberFormat("en-US");
 export function formatCount(value: number): string {
   return INTEGER.format(value);

@@ -200,6 +200,7 @@ export async function getItemOverview(db: Database, itemId: number, marketId: nu
   const result = await db.execute(sql`
     SELECT coalesce(i.name, n.name) AS name, coalesce(i.quality, n.quality) AS quality,
            (i.id IS NOT NULL OR n.item_id IS NOT NULL
+            OR EXISTS (SELECT 1 FROM auctions.item_variants v WHERE v.item_id = ${itemId})
             OR EXISTS (SELECT 1 FROM auctions.live_api_item_prices p WHERE p.item_id = ${itemId})) AS known
       FROM (SELECT ${itemId}::int AS id) q
       LEFT JOIN auctions.items i ON i.id = q.id
@@ -207,7 +208,11 @@ export async function getItemOverview(db: Database, itemId: number, marketId: nu
   const row = result.rows[0]!;
   if (!row.known) return null;
   const variants = await db.execute(sql`
-    SELECT v.suffix_id, max(v.suffix_name) AS suffix_name FROM (
+    SELECT v.suffix_id,
+           -- A suffix has one name on every item, so another item's upload can name it.
+           coalesce(max(v.suffix_name), (SELECT max(o.suffix_name) FROM auctions.item_variants o
+                                          WHERE o.suffix_id = v.suffix_id AND o.suffix_name IS NOT NULL)) AS suffix_name
+      FROM (
       SELECT suffix_id, suffix_name FROM auctions.item_variants WHERE item_id = ${itemId}
       UNION ALL
       SELECT DISTINCT suffix_id, NULL::text FROM auctions.live_api_item_prices
