@@ -1,0 +1,21 @@
+{
+  "name": "@wow/jobs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "feed": "tsx src/scripts/feed.ts",
+    "purge": "tsx src/scripts/purge.ts",
+    "seed": "tsx src/scripts/seed.ts"
+  },
+  "dependencies": {
+    "@wow/auctions": "workspace:*",
+    "@wow/db": "workspace:*",
+    "@wow/favor": "workspace:*",
+    "tsx": "4.23.15"
+  },
+  "devDependencies": {
+    "@wow/config": "workspace:*"
+  }
+}

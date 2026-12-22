@@ -1,5 +1,5 @@
+import { purgeExpiredApiData } from "@wow/auctions";
 import { createDatabase } from "@wow/db";
-import { purgeExpiredApiData } from "../queries.js";
 
 // The `purge` image role: deletes Blizzard API data past its expiry (ADR-001).
 // Run it on a schedule (hourly is plenty; the limit is 30 days).

@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
+import { DETAILS_VERSION } from "../details.js";
 import type { FeedMarket } from "./config.js";
+import type { ItemResult } from "./items.js";
 import type { LevelRow, PriceRow } from "./summarize.js";
 
 // Database side of the feed (ADR-003). It writes only to the API tables:
@@ -156,49 +158,82 @@ export async function thinSnapshots(db: Database, marketId: number, now: Date = 
   return result.rowCount ?? 0;
 }
 
+/** True for an item with no live record, with a name about to lapse, or with details of an older shape or none. */
+const needsLookup = () => sql`(n.item_id IS NULL OR (n.found AND (
+  n.expires_at < ${new Date(Date.now() + NAME_REFRESH_MS)} OR d.details_version IS DISTINCT FROM ${DETAILS_VERSION})))`;
+
 /**
- * Item ids in a snapshot that need a name lookup: no live record yet, or a
- * found name that expires within NAME_REFRESH_MS. A "not found" record is
- * asked again only once it has expired. Names we own (auctions.items) are not
- * looked up. Soon-to-expire names first, then the most-listed items.
+ * Of the items a section asks for, those that need a lookup, in the order
+ * given; then what the recipes among them make and take. A recipe's record is
+ * what says that, so those ids turn up once the recipe itself is stored.
  */
-export async function idsNeedingNames(db: Database, snapshotId: number, limit: number): Promise<number[]> {
-  if (limit <= 0) return [];
-  const refreshBefore = new Date(Date.now() + NAME_REFRESH_MS);
+export async function wantedNeedingLookup(db: Database, wanted: readonly number[], limit: number): Promise<number[]> {
+  if (limit <= 0 || wanted.length === 0) return [];
+  const result = await db.execute(sql`
+    WITH wanted AS (
+      SELECT id, ord FROM unnest(${sql.param([...wanted])}::int[]) WITH ORDINALITY AS w (id, ord)
+    ), candidates AS (
+      SELECT id, ord, 0 AS step FROM wanted
+      UNION ALL
+      SELECT part.id::int, w.ord, 1
+        FROM wanted w
+        JOIN auctions.live_api_item_details r ON r.item_id = w.id
+       CROSS JOIN LATERAL (
+         SELECT r.details #>> '{recipe,item,id}' AS id
+         UNION ALL
+         SELECT m ->> 'id' FROM jsonb_array_elements(r.details #> '{recipe,materials}') AS m
+       ) part
+       WHERE part.id IS NOT NULL
+    )
+    SELECT c.id
+      FROM candidates c
+      LEFT JOIN auctions.live_api_item_names n ON n.item_id = c.id
+      LEFT JOIN auctions.live_api_item_details d ON d.item_id = c.id
+     WHERE ${needsLookup()}
+     GROUP BY c.id
+     ORDER BY min(c.step), min(c.ord)
+     LIMIT ${limit}`);
+  return result.rows.map((r) => Number(r.id));
+}
+
+/**
+ * Items listed in these snapshots that need a lookup: names about to lapse
+ * first, then the most-listed items. A "not found" record is asked again only
+ * once it has expired.
+ */
+export async function listedNeedingLookup(db: Database, snapshotIds: readonly number[], limit: number): Promise<number[]> {
+  if (limit <= 0 || snapshotIds.length === 0) return [];
   const result = await db.execute(sql`
     SELECT p.item_id
       FROM auctions.live_api_item_prices p
       LEFT JOIN auctions.live_api_item_names n ON n.item_id = p.item_id
-     WHERE p.snapshot_id = ${snapshotId}
-       AND NOT EXISTS (SELECT 1 FROM auctions.items i WHERE i.id = p.item_id)
-       AND (n.item_id IS NULL OR (n.found AND n.expires_at < ${refreshBefore}))
+      LEFT JOIN auctions.live_api_item_details d ON d.item_id = p.item_id
+     WHERE p.snapshot_id IN ${[...snapshotIds]} AND ${needsLookup()}
      GROUP BY p.item_id, n.expires_at
-     ORDER BY (n.expires_at IS NULL), n.expires_at, sum(p.auctions) DESC, p.item_id
+     ORDER BY CASE WHEN n.expires_at < ${new Date(Date.now() + NAME_REFRESH_MS)} THEN n.expires_at END NULLS LAST,
+              sum(p.auctions) DESC, p.item_id
      LIMIT ${limit}`);
   return result.rows.map((r) => Number(r.item_id));
 }
 
-export interface NameResult {
-  itemId: number;
-  found: boolean;
-  name: string | null;
-  quality: number | null;
-}
-
-/** Stores looked-up names. A refresh replaces the row: API rows are never re-dated in place. */
-export async function storeNames(db: Database, names: NameResult[], fetchedAt: Date = new Date()): Promise<void> {
-  if (names.length === 0) return;
+/** Stores looked-up items. A refresh replaces the row: API rows are never re-dated in place. */
+export async function storeItems(db: Database, items: readonly ItemResult[], fetchedAt: Date = new Date()): Promise<void> {
+  if (items.length === 0) return;
   await db.transaction(async (tx) => {
-    const ids = names.map((n) => n.itemId);
-    await tx.execute(sql`DELETE FROM auctions.api_item_names WHERE item_id IN ${ids}`);
+    await tx.execute(sql`DELETE FROM auctions.api_item_names WHERE item_id IN ${items.map((i) => i.itemId)}`);
     const values = sql.join(
-      names.map((n) => {
-        const expires = new Date(fetchedAt.getTime() + (n.found ? NAME_RETENTION_MS : MISSING_NAME_RETENTION_MS));
-        return sql`(${n.itemId}, ${n.found}, ${n.found ? n.name : null}, ${n.found ? n.quality : null}, ${fetchedAt}, ${expires})`;
+      items.map(({ itemId, found, name, quality, category: c, details }) => {
+        const expires = new Date(fetchedAt.getTime() + (found ? NAME_RETENTION_MS : MISSING_NAME_RETENTION_MS));
+        return sql`(${itemId}, ${found}, ${name}, ${quality}, ${c?.classId ?? null}, ${c?.className ?? null}, ${c?.subclassId ?? null},
+                    ${c?.subclassName ?? null}, ${c?.inventoryType ?? null}, ${c?.itemLevel ?? null}, ${c?.requiredLevel ?? null},
+                    ${details ? JSON.stringify(details) : null}::jsonb, ${details ? DETAILS_VERSION : null}, ${fetchedAt}, ${expires})`;
       }),
       sql`, `,
     );
     await tx.execute(sql`
-      INSERT INTO auctions.api_item_names (item_id, found, name, quality, fetched_at, expires_at) VALUES ${values}`);
+      INSERT INTO auctions.api_item_names
+        (item_id, found, name, quality, item_class_id, item_class, item_subclass_id, item_subclass,
+         inventory_type, item_level, required_level, details, details_version, fetched_at, expires_at)
+      VALUES ${values}`);
   });
 }

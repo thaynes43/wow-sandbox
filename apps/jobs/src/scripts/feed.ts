@@ -1,13 +1,17 @@
+import { createBlizzardClient, FeedConfigError, readFeedConfig, runFeed, type Log } from "@wow/auctions/feed";
 import { createDatabase } from "@wow/db";
-import { createBlizzardClient } from "../feed/blizzard.js";
-import { FeedConfigError, readFeedConfig } from "../feed/config.js";
-import { runFeed, type Log } from "../feed/run.js";
+import { FAVOR_ITEM_IDS } from "@wow/favor";
 
 // The `feed` image role (ADR-003): fetches Blizzard's auction data for each
 // market in FEED_HOUSES and stores a per-item summary that expires within 30
 // days. Exits non-zero, having written nothing for that market, when the
 // configuration is missing or malformed or a fetch fails or looks wrong.
 // Logs are JSON lines and never carry the key, the token or a header.
+//
+// This is where the site's sections meet: a section that shows items nobody may
+// have listed adds their ids to WANTED_ITEMS, and the feed looks those up first.
+
+const WANTED_ITEMS = [...FAVOR_ITEM_IDS];
 
 const log: Log = (event, fields = {}) => {
   console.log(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
@@ -27,7 +31,7 @@ const { db, pool } = createDatabase(url);
 const client = createBlizzardClient({ clientId: config.clientId, clientSecret: config.clientSecret });
 try {
   log("feed.start", { markets: config.markets.map((m) => `${m.slug}=${m.houseId}`) });
-  const { ok, outcomes } = await runFeed({ db, client, config, log });
+  const { ok, outcomes } = await runFeed({ db, client, config, log, wantedItems: WANTED_ITEMS });
   log("feed.done", {
     ok,
     outcomes,
