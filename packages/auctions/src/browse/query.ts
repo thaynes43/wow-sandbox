@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "@wow/db";
 import type { BlizzardSnapshot } from "../blizzard-queries.js";
+import { itemFact, joinItemFacts, suffixName, type NamedBy } from "../item-facts.js";
 import { itemLabel, normalizeQuery } from "../queries.js";
 import { newestSnapshot, toComparison, type Comparison } from "./comparison.js";
 import { RANKING } from "./ranking.js";
@@ -47,6 +48,7 @@ export interface BrowseRow {
   itemId: number;
   name: string;
   nameKnown: boolean;
+  namedBy: NamedBy | null;
   quality: number | null;
   category: string | null;
   subcategory: string | null;
@@ -60,7 +62,7 @@ export interface BrowseRow {
   medianUnitBuyout: number | null;
   /** The variant with the most auctions, which change and gap are about. */
   leadSuffixId: number;
-  /** Its name, once an upload has named the suffix on any item. */
+  /** What its suffix is called: "of the Eagle". */
   leadSuffixName: string | null;
   /** Its third-cheapest auction, now and in the compared snapshot. */
   thirdUnitBuyout: number | null;
@@ -162,18 +164,16 @@ export async function browseAuctions(
   const result = await db.execute(sql`
     WITH head AS MATERIALIZED (${newestSnapshot(input.marketId)}),
     listed AS MATERIALIZED (
-      SELECT t.item_id, coalesce(i.name, n.name) AS name, coalesce(i.quality, n.quality) AS quality,
-             d.item_class_id AS class_id, d.item_class AS class, d.item_subclass_id AS subclass_id, d.item_subclass AS subclass,
-             CASE WHEN d.item_id IS NOT NULL THEN coalesce(d.required_level, 0) END AS required_level,
+      SELECT t.item_id, ${itemFact.name} AS name, ${itemFact.namedBy} AS named_by, ${itemFact.quality} AS quality,
+             ${itemFact.classId} AS class_id, ${itemFact.class} AS class, ${itemFact.subclassId} AS subclass_id, ${itemFact.subclass} AS subclass,
+             ${itemFact.requiredLevel} AS required_level,
              t.variants, t.auctions, t.quantity, t.min_unit_buyout, t.median_unit_buyout, t.lead_suffix_id,
              t.third_unit_buyout, was.third_unit_buyout AS third_before,
              round((t.third_unit_buyout::float8 / was.third_unit_buyout - 1) * 1000) / 10 AS change,
              round((1 - t.third_unit_buyout::float8 / t.middle_unit_buyout) * 1000) / 10 AS gap,
              t.auctions < ${RANKING.minAuctions} AS thin
         FROM auctions.live_api_item_totals t
-        LEFT JOIN auctions.items i ON i.id = t.item_id
-        LEFT JOIN auctions.live_api_item_names n ON n.item_id = t.item_id AND n.found
-        LEFT JOIN auctions.live_api_item_details d ON d.item_id = t.item_id
+        ${joinItemFacts(sql`t.item_id`)}
         LEFT JOIN auctions.live_api_item_prices was
           ON was.snapshot_id = (SELECT compared_id FROM head) AND was.item_id = t.item_id AND was.suffix_id = t.lead_suffix_id
        WHERE t.snapshot_id = (SELECT id FROM head)
@@ -186,9 +186,7 @@ export async function browseAuctions(
     )
     SELECT head.id, head.fetched_at, head.data_at, head.compared_at, pages.total, pages.pages,
            ${facts.length ? sql`(SELECT count(*)::int FROM listed WHERE ${all(noneSaysNo)} AND ${any(cannotSay)})` : sql`0`} AS unknown,
-           page.*,
-           (SELECT max(v.suffix_name) FROM auctions.item_variants v
-             WHERE v.suffix_id = page.lead_suffix_id AND v.suffix_name IS NOT NULL) AS lead_suffix_name
+           page.*, ${suffixName(sql`page.lead_suffix_id`)} AS lead_suffix_name
       FROM head CROSS JOIN pages LEFT JOIN page ON true
      ORDER BY page.n`);
 
@@ -212,6 +210,7 @@ export async function browseAuctions(
           itemId,
           name: name ?? itemLabel(itemId),
           nameKnown: name !== null,
+          namedBy: textOrNull(row.named_by) as NamedBy | null,
           quality: numOrNull(row.quality),
           category: textOrNull(row.class),
           subcategory: textOrNull(row.subclass),

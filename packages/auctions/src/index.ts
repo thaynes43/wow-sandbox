@@ -3,6 +3,7 @@
 
 export * from "./schema.js";
 export * from "./queries.js";
+export * from "./item-facts.js";
 export * from "./blizzard-queries.js";
 export * from "./price-levels.js";
 export * from "./listing-counts.js";
@@ -10,6 +11,7 @@ export * from "./usual-prices.js";
 export * from "./item-names.js";
 export * from "./details.js";
 export * from "./item-details.js";
+export type { KnownItem } from "./known-item.js";
 export * from "./browse/query.js";
 export { getNewestComparison, type Comparison } from "./browse/comparison.js";
 export { listAuctionCategories, type AuctionCategory } from "./browse/categories.js";

@@ -111,18 +111,24 @@ describe("recommendNow", () => {
 });
 
 describe("names", () => {
-  it("come from uploads first, then Blizzard, for crafted items the game's tables do not know", async () => {
-    const [mine, blizzards] = RECIPES.filter((r) => r.makes !== null && findItem(r.makes)!.quality === null) as [RecipeRow, RecipeRow];
+  it("follow the site's one rule for crafted items the recipe file could not name", async () => {
+    // Every item in the file has a name today, so these are made up, as if a new build had brought them.
+    expect(RECIPES.filter((r) => r.makes !== null && findItem(r.makes)!.quality === null)).toEqual([]);
+    const [mine, blizzards, games] = [900201, 900202, 900203].map((makes): RecipeRow => ({ ...BELT, makes })) as [RecipeRow, RecipeRow, RecipeRow];
+    await pg.db.execute(sql`
+      INSERT INTO auctions.game_items (item_id, name, quality, class_id, subclass_id, inventory_type, named_by)
+      SELECT id, 'Game Name', 2, 4, 1, 'WAIST', 'game' FROM unnest(ARRAY[${mine.makes}, ${blizzards.makes}, ${games.makes}]::int[]) AS id`);
     await pg.db.execute(sql`INSERT INTO auctions.items (id, name, quality) VALUES (${mine.makes}, 'Uploaded Name', 3)`);
     for (const r of [mine, blizzards])
       await pg.db.execute(sql`
         INSERT INTO auctions.api_item_names (item_id, found, name, quality, fetched_at, expires_at)
         VALUES (${r.makes}, true, 'Live Name', 4, now(), now() + interval '1 day')`);
-    const shown = [mine, blizzards, BELT].map((recipe) => ({ recipe }));
+    const shown = [mine, blizzards, games, BELT].map((recipe) => ({ recipe }));
     expect(await nameUnrecorded(pg.db, shown)).toEqual(
       new Map([
         [mine.makes, { name: "Uploaded Name", quality: 3 }],
         [blizzards.makes, { name: "Live Name", quality: 4 }],
+        [games.makes, { name: "Game Name", quality: 2 }],
       ]),
     );
     expect((await nameUnrecorded(pg.db, [])).size).toBe(0);

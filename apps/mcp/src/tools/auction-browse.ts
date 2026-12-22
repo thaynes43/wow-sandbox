@@ -14,7 +14,7 @@ import {
 } from "@wow/auctions";
 import { mcpLog } from "../log.js";
 import { marketArg, resolveMarket, UNKNOWN_MARKET } from "./auctions.js";
-import { fail, hoursSince, money, ok, READ_ONLY } from "./shared.js";
+import { fail, hoursSince, itemRef, money, ok, READ_ONLY } from "./shared.js";
 
 // The auction browser as one tool: the page's query with the page's filters
 // and orders (ADR-006), one bounded page at a time.
@@ -63,10 +63,7 @@ function findCategory(categories: AuctionCategory[], category?: string, subcateg
 
 function itemView(row: BrowseRow) {
   return {
-    id: row.itemId,
-    name: row.name,
-    nameKnown: row.nameKnown,
-    quality: row.quality,
+    ...itemRef({ ...row, id: row.itemId }),
     category: row.category,
     subcategory: row.subcategory,
     requiredLevel: row.requiredLevel,

@@ -56,7 +56,8 @@ async function stopSafely(cluster: StoppableCluster, timeoutMs = 20_000): Promis
 
 const START_ATTEMPTS = 5;
 
-export async function startTestPostgres(options: { migrate?: boolean } = {}): Promise<TestPostgres> {
+/** Migrated to head, with empty reference tables unless `reference` asks for the repo's files. */
+export async function startTestPostgres(options: { migrate?: boolean; reference?: boolean } = {}): Promise<TestPostgres> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= START_ATTEMPTS; attempt++) {
     const dir = mkdtempSync(join(tmpdir(), "wow-pg-"));
@@ -82,7 +83,7 @@ export async function startTestPostgres(options: { migrate?: boolean } = {}): Pr
     }
 
     const url = `postgresql://postgres:postgres@127.0.0.1:${port}/postgres`;
-    if (options.migrate !== false) await migrate(url);
+    if (options.migrate !== false) await migrate(url, options.reference ? {} : { reference: false });
     const { db, pool } = createDatabase(url);
     let stopping = false;
     swallowShutdownErrors(pool, { label: "embedded-pg", isTearingDown: () => stopping });

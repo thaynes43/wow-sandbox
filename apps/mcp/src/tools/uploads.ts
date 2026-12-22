@@ -20,7 +20,7 @@ import {
 import { siteUrl } from "@wow/site";
 import type { McpUser } from "../auth.js";
 import { mcpLog } from "../log.js";
-import { fail, money, ok, READ_ONLY } from "./shared.js";
+import { fail, itemRef, money, ok, READ_ONLY } from "./shared.js";
 
 // Uploading an Auctioneer export, and the all-time records uploads build
 // (ADR-008). An export is far too big for a tool call, so the upload tool hands
@@ -171,7 +171,7 @@ export function registerUploadTools(server: McpServer, db: Database): void {
       const records = await getItemRecords(db, { itemId, suffixId: variant.suffixId, marketId: found.id });
       mcpLog("tool", { name: "auctions_get_item_records", results: records ? 1 : 0 });
       return ok({
-        item: { id: item.id, name: item.name, nameKnown: item.nameKnown, quality: item.quality },
+        item: itemRef(item),
         variant: { suffixId: variant.suffixId, variant: variantLabel(variant.suffixId, variant.suffixName) },
         market: found.slug,
         source: "uploaded scans",

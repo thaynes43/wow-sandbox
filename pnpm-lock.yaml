@@ -397,6 +397,9 @@ importers:
       '@wow/config':
         specifier: workspace:*
         version: link:../config
+      '@wow/game-data':
+        specifier: workspace:*
+        version: link:../game-data
       embedded-postgres:
         specifier: 16.16.0-beta.19
         version: 16.16.0-beta.19
@@ -438,6 +441,18 @@ importers:
       '@wow/config':
         specifier: workspace:*
         version: link:../config
+
+  packages/game-data:
+    devDependencies:
+      '@wow/config':
+        specifier: workspace:*
+        version: link:../config
+      '@wow/db':
+        specifier: workspace:*
+        version: link:../db
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
 
   packages/oauth:
     dependencies:

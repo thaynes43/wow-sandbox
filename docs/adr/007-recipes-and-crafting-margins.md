@@ -24,7 +24,7 @@ The Crafting section shows what a profession's recipes cost to make and what the
 
 ### 2. The import is repeated for a new build and says what changed
 
-`pnpm --filter @wow/crafting import-recipes` takes the newest build and AllTheThings commit (or `--build` and `--att`), rewrites the file, and prints new, gone and changed recipes and the coverage as Markdown for the pull request. It also names trainer skills to check by hand and vendor prices that no longer match. Downloads are cached per version and paced. It stops when a table lost a column it needs.
+`pnpm --filter @wow/crafting import-recipes` takes the newest build and AllTheThings commit (or `--build` and `--att`), rewrites the file, and prints new, gone and changed recipes and the coverage as Markdown for the pull request. It also names trainer skills to check by hand and vendor prices that no longer match. Downloads are cached per version and paced (`packages/game-data`). Run it after the item import ([ADR-011](011-item-names-from-the-game.md)), for the same build. It stops when a table lost a column it needs.
 
 What goes in:
 

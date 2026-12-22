@@ -1,0 +1,19 @@
+{
+  "name": "@wow/game-data",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "import-items": "tsx src/scripts/import-items.ts"
+  },
+  "devDependencies": {
+    "@wow/config": "workspace:*",
+    "@wow/db": "workspace:*",
+    "tsx": "4.23.15"
+  }
+}

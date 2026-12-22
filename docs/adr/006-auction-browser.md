@@ -56,7 +56,7 @@ It is what someone can act on at the auction house, and it is different every da
 ### 6. Categories are Blizzard's item classes
 
 - Class and subclass come from the item details of [ADR-005](005-item-details.md), in the order of the in-game auction house. Blizzard names one-handed and two-handed weapons the same, so we add the hands.
-- About four in ten listed items have no record at Blizzard, so no details. They are in every list, and "No category" lists them alone. When a filter needs a fact an item lacks, the page says how many items it left out.
+- About four in ten listed items have no record at Blizzard. Their category comes from the game's own tables ([ADR-011](011-item-names-from-the-game.md)). An item in neither is in every list, and "No category" lists such items alone. When a filter needs a fact an item lacks, the page says how many items it left out.
 - Without any details the category and level filters are not shown.
 
 ### 7. The view is the URL

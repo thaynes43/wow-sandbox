@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { sql } from "drizzle-orm";
 import { startTestPostgres, type TestPostgres } from "./testing/embedded-pg.js";
 import { migrate } from "./scripts/migrate.js";
+import { formatReference, parseReference, readReference } from "./reference.js";
 
 let pg: TestPostgres;
 
@@ -25,9 +30,11 @@ describe("migrate", () => {
       "0006_auction_browser.sql",
       "0008_export_uploads.sql",
       "0009_crafting_professions.sql",
+      "0011_game_items.sql",
     ]);
+    expect(first.loaded).toEqual(["auctions.game_item_categories.tsv", "auctions.game_items.tsv", "auctions.game_suffixes.tsv"]);
     const second = await migrate(pg.url);
-    expect(second.applied).toEqual([]);
+    expect(second).toEqual({ applied: [], loaded: [] });
   });
 
   it("keeps each section's tables in its own schema", async () => {
@@ -42,6 +49,9 @@ describe("migrate", () => {
       "api_item_totals",
       "api_price_levels",
       "api_snapshots",
+      "game_item_categories",
+      "game_items",
+      "game_suffixes",
       "item_variants",
       "items",
       "markets",
@@ -53,5 +63,57 @@ describe("migrate", () => {
     ]);
     expect(bySchema("crafting")).toEqual(["known_recipes", "professions"]);
     expect(bySchema("public").some((name) => /scan|profession|recipe/.test(String(name)))).toBe(false);
+  });
+});
+
+describe("reference data", () => {
+  let dir: string;
+  const load = async () => (await migrate(pg.url, { reference: pathToFileURL(`${dir}/`) })).loaded;
+  const write = (rows: string[]) => writeFileSync(join(dir, "public.test_things.tsv"), ["# where it is from", "id\tname\tlevel\tworn", ...rows, ""].join("\n"));
+  const things = async () => (await pg.db.execute(sql`SELECT * FROM test_things ORDER BY id`)).rows;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "wow-reference-"));
+    await pg.db.execute(sql`CREATE TABLE test_things (id integer PRIMARY KEY, name text, level smallint CHECK (level >= 0), worn boolean NOT NULL DEFAULT false)`);
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("fills a table from its file, types and empty fields included, and only when the file changed", async () => {
+    write(["1\tO'Brien's \"Boot\" \\n\t5\ttrue", "2\t\t\tfalse"]);
+    expect(await load()).toEqual(["public.test_things.tsv"]);
+    expect(await things()).toEqual([
+      { id: 1, name: "O'Brien's \"Boot\" \\n", level: 5, worn: true },
+      { id: 2, name: null, level: null, worn: false },
+    ]);
+    expect(await load()).toEqual([]);
+    write(["2\tHat\t\tfalse", "3\tCape\t1\tfalse"]);
+    expect(await load()).toEqual(["public.test_things.tsv"]);
+    expect((await things()).map((t) => t.name)).toEqual(["Hat", "Cape"]);
+  });
+
+  it("keeps the old rows when a file is wrong, and tries again next time", async () => {
+    write(["2\tHat\t-1\tfalse"]);
+    await expect(load()).rejects.toThrow(/public\.test_things\.tsv failed.*check constraint/);
+    write(["2\tHat"]);
+    await expect(load()).rejects.toThrow(/row 1: 2 fields for 4 columns/);
+    expect((await things()).map((t) => t.name)).toEqual(["Hat", "Cape"]);
+    write(["2\tHat\t1\tfalse"]);
+    expect(await load()).toEqual(["public.test_things.tsv"]);
+  });
+
+  it("refuses a field that would break the file", () => {
+    const columns = ["id", "name"];
+    expect(parseReference(formatReference(["about"], { columns, rows: [[1, null], [2, "x"]] }))).toEqual({ columns, rows: [["1", null], ["2", "x"]] });
+    expect(() => formatReference([], { columns, rows: [[1, "a\tb"]] })).toThrow(/tab/);
+    expect(() => formatReference([], { columns: ["name"], rows: [["#1"]] })).toThrow(/start with/);
+  });
+
+  it("has every item's category in the category list, and says where each name is from", async () => {
+    const categories = new Set((await readReference("auctions.game_item_categories")).rows.map((r) => `${r[0]}.${r[2]}`));
+    const { columns, rows } = await readReference("auctions.game_items");
+    const at = Object.fromEntries(columns.map((c, i) => [c, i]));
+    expect(rows.length).toBeGreaterThan(30_000);
+    expect([...new Set(rows.map((r) => `${r[at.class_id!]}.${r[at.subclass_id!]}`))].filter((c) => !categories.has(c))).toEqual([]);
+    expect(rows.filter((r) => (r[at.name!] === null) !== (r[at.named_by!] === null))).toEqual([]);
   });
 });

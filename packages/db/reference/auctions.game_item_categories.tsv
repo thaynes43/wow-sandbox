@@ -1,0 +1,104 @@
+# Item classes and subclasses.
+# Written by `pnpm --filter @wow/game-data import-items` (ADR-011). Do not edit by hand.
+# From the game's own tables, Forever build 1.60.1.71542 of 2026-12-18, read through https://wago.tools/
+class_id	class	subclass_id	subclass	hidden
+0	Consumable	0	Explosives	true
+0	Consumable	1	Potions	true
+0	Consumable	2	Elixirs	true
+0	Consumable	3	Flasks	true
+0	Consumable	4	Scrolls	true
+0	Consumable	5	Food & Drink	true
+0	Consumable	6	Permanent	true
+0	Consumable	7	Bandages	true
+0	Consumable	8	Other	true
+0	Consumable	13	Draught	true
+0	Consumable	14	Device	true
+0	Consumable	15	Temporary	true
+1	Container	0	Bag	false
+1	Container	1	Soul Bag	false
+1	Container	2	Herb Bag	false
+1	Container	3	Enchanting Bag	false
+1	Container	4	Engineering Bag	false
+1	Container	6	Mining Bag	false
+1	Container	7	Leatherworking Bag	false
+1	Container	9	Tackle Box	false
+1	Container	10	Cooking Bag	false
+1	Container	11	Reagent Bag	false
+1	Container	12	Trinket Bag	false
+2	Weapon	0	Axe	false
+2	Weapon	1	Axe	false
+2	Weapon	2	Bow	false
+2	Weapon	3	Gun	false
+2	Weapon	4	Mace	false
+2	Weapon	5	Mace	false
+2	Weapon	6	Polearm	false
+2	Weapon	7	Sword	false
+2	Weapon	8	Sword	false
+2	Weapon	9	Warglaives	true
+2	Weapon	10	Staff	false
+2	Weapon	11	Exotic	true
+2	Weapon	12	Exotic	true
+2	Weapon	13	Fist Weapon	false
+2	Weapon	14	Miscellaneous	true
+2	Weapon	15	Dagger	false
+2	Weapon	16	Thrown	false
+2	Weapon	17	Spear	false
+2	Weapon	18	Crossbow	false
+2	Weapon	19	Wand	false
+2	Weapon	20	Fishing Pole	false
+3	Jewelry(OBSOLETE)	0	Jewelry(OBSOLETE)	true
+4	Armor	0	Miscellaneous	true
+4	Armor	1	Cloth	false
+4	Armor	2	Leather	false
+4	Armor	3	Mail	false
+4	Armor	4	Plate	false
+4	Armor	5	Cosmetic	true
+4	Armor	6	Shield	false
+4	Armor	7	Libram	false
+4	Armor	8	Idol	false
+4	Armor	9	Totem	false
+5	Reagent	0	Reagent	true
+6	Projectile	0	Wand(OBSOLETE)	true
+6	Projectile	1	Bolt(OBSOLETE)	false
+6	Projectile	2	Arrow	false
+6	Projectile	3	Bullet	false
+6	Projectile	4	Thrown(OBSOLETE)	false
+7	Trade Goods	0	Trade Goods (OBSOLETE)	true
+7	Trade Goods	1	Parts	true
+7	Trade Goods	2	Explosives (OBSOLETE)	true
+7	Trade Goods	3	Devices (OBSOLETE)	true
+7	Trade Goods	5	Cloth	true
+7	Trade Goods	6	Leather	true
+7	Trade Goods	7	Metal & Stone	true
+7	Trade Goods	8	Cooking	true
+7	Trade Goods	9	Herb	true
+7	Trade Goods	10	Elemental	true
+7	Trade Goods	11	Other	true
+7	Trade Goods	12	Enchanting	true
+8	Generic(OBSOLETE)	0	Generic(OBSOLETE)	true
+9	Recipe	0	Book	true
+9	Recipe	1	Leatherworking	true
+9	Recipe	2	Tailoring	true
+9	Recipe	3	Engineering	true
+9	Recipe	4	Blacksmithing	true
+9	Recipe	5	Cooking	true
+9	Recipe	6	Alchemy	true
+9	Recipe	7	First Aid	true
+9	Recipe	8	Enchanting	true
+9	Recipe	9	Fishing	true
+10	Money(OBSOLETE)	0	Money(OBSOLETE)	true
+11	Quiver	0	Quiver(OBSOLETE)	true
+11	Quiver	1	Quiver(OBSOLETE)	true
+11	Quiver	2	Quiver	false
+11	Quiver	3	Ammo Pouch	false
+12	Quest	0	Quest	true
+13	Key	0	Key	true
+13	Key	1	Lockpick	true
+14	Permanent(OBSOLETE)	0	Permanent	true
+15	Miscellaneous	0	Junk	true
+15	Miscellaneous	1	Reagent	true
+15	Miscellaneous	2	Pet	true
+15	Miscellaneous	3	Holiday	true
+15	Miscellaneous	4	Other	true
+15	Miscellaneous	5	Mount	false
+18	WoW Token	0	WoW Token	true

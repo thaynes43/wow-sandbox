@@ -411,7 +411,10 @@ describe("favor tools", () => {
         status: "found",
         details: { needs: ["Requires Alchemy (275)"], recipe: { item: { effects: ["Use: Drink to gain 9 Agility. (3 Sec Cooldown)"] } } },
       });
-      expect((await callTool(token, "auctions_get_item_price", { itemId: 2589 })).data!.details).toEqual({ source: "Blizzard", status: "not_yet" });
+      expect((await callTool(token, "auctions_get_item_price", { itemId: 2589 })).data!.details).toEqual({
+        status: "not_yet",
+        known: { id: 2589, name: "Linen Cloth", quality: 1, source: "uploaded scans", note: expect.stringMatching(/not been asked/) },
+      });
     });
   });
 

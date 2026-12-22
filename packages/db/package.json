@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing/embedded-pg.ts",
     "./migrate": "./src/scripts/migrate.ts",
+    "./reference": "./src/reference.ts",
     "./seed": "./src/scripts/seed.ts"
   },
   "scripts": {

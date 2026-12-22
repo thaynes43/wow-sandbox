@@ -10,7 +10,7 @@ One image, `ghcr.io/thaynes43/wowforever`, tagged `main`, `sha-<short>` and, fro
 | --- | --- | --- | --- |
 | `web` | Deployment (default command) | 3000 | `GET /api/health` |
 | `mcp` | Deployment, `workingDir: /app/mcp` | set `PORT=8081` | `GET /healthz` |
-| `migrate` | init container before `web` and `mcp` | | exits 0 |
+| `migrate` | init container before `web` and `mcp`. Also loads the item lists when they changed (0.4 s, 118 MiB; [ADR-011](adr/011-item-names-from-the-game.md)) | | exits 0 |
 | `purge` | CronJob, hourly | | exits 0 |
 | `feed` | CronJob (see below) | | exits 0; non-zero when a market failed |
 | `seed` | one-off Job, optional (made-up sample data) | | exits 0 |

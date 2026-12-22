@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
+import { itemFact, joinItemFacts, suffixName, type NamedBy } from "./item-facts.js";
 import { marketLabel } from "./markets.js";
 
 // Read model for the auction pages and MCP tools. Every result is bounded: the
@@ -34,7 +35,7 @@ export interface MarketSummary {
   latestBlizzardAt: Date | null;
 }
 
-/** What the site shows for an item Blizzard has no name for (ADR-003). */
+/** What the site shows for an item nobody can name (ADR-011). */
 export const itemLabel = (id: number) => `Item ${id}`;
 
 /** A variant's label: its suffix name if we have one, else its bonus id. */
@@ -47,6 +48,7 @@ export interface ItemHit {
   /** The item's name, or "Item <id>" when nobody knows it yet. */
   name: string;
   nameKnown: boolean;
+  namedBy: NamedBy | null;
   quality: number | null;
   variantCount: number;
   /** Lowest per-unit buyout across variants in the latest scan that listed the item. */
@@ -190,8 +192,10 @@ export async function searchItems(
   const pattern = `%${escaped}%`;
   const idMatch = /^\d{1,9}$/.test(query) ? Number(query) : -1;
 
-  // Names come from uploads (auctions.items) first, then Blizzard's live names.
-  // An item Blizzard lists but nobody can name is found by its id.
+  // Any source may offer a candidate by name, but only the name the site shows
+  // has to match (item-facts.ts). The game's list holds thousands of items
+  // no player can get, so from there only those the site has met before count:
+  // listed once, or looked up for a section. Any item is found by its id.
   const result = await db.execute(sql`
     WITH latest AS (
       SELECT b.id, ${SNAPSHOT_DATA_AT} AS data_at FROM auctions.live_api_snapshots b
@@ -202,17 +206,23 @@ export async function searchItems(
       SELECT n.item_id FROM auctions.live_api_item_names n
        WHERE n.found AND (n.item_id = ${idMatch} OR n.name ILIKE ${pattern})
       UNION
+      SELECT g.item_id FROM auctions.game_items g
+       WHERE g.item_id = ${idMatch}
+          OR (g.name ILIKE ${pattern}
+              AND (EXISTS (SELECT 1 FROM auctions.live_api_item_names n WHERE n.item_id = g.item_id)
+                   OR EXISTS (SELECT 1 FROM auctions.item_variants v WHERE v.item_id = g.item_id)
+                   OR EXISTS (SELECT 1 FROM auctions.live_api_item_prices p JOIN latest ON p.snapshot_id = latest.id WHERE p.item_id = g.item_id)))
+      UNION
       SELECT p.item_id FROM auctions.live_api_item_prices p JOIN latest ON p.snapshot_id = latest.id
        WHERE p.item_id = ${idMatch}
       UNION
       SELECT v.item_id FROM auctions.item_variants v WHERE v.item_id = ${idMatch}
     ), named AS (
-      SELECT c.item_id, coalesce(i.name, n.name) AS name, coalesce(i.quality, n.quality) AS quality
-        FROM candidates c
-        LEFT JOIN auctions.items i ON i.id = c.item_id
-        LEFT JOIN auctions.live_api_item_names n ON n.item_id = c.item_id AND n.found
+      SELECT c.item_id, ${itemFact.name} AS name, ${itemFact.namedBy} AS named_by, ${itemFact.quality} AS quality
+        FROM candidates c ${joinItemFacts(sql`c.item_id`)}
+       WHERE c.item_id = ${idMatch} OR ${itemFact.name} ILIKE ${pattern}
     )
-    SELECT x.item_id, x.name, x.quality,
+    SELECT x.item_id, x.name, x.named_by, x.quality,
            (SELECT count(*) FROM auctions.item_variants v WHERE v.item_id = x.item_id)::int AS variant_count,
            scan.lowest, scan.scanned_at, bliz.lowest AS blizzard_lowest, bliz.data_at AS blizzard_data_at
       FROM named x
@@ -243,6 +253,7 @@ export async function searchItems(
       id,
       name: name ?? itemLabel(id),
       nameKnown: name !== null,
+      namedBy: (row.named_by as NamedBy | null) ?? null,
       quality: numOrNull(row.quality),
       variantCount: num(row.variant_count),
       lowestUnitBuyout: numOrNull(row.lowest),
@@ -257,7 +268,7 @@ export async function getItem(db: Database, itemId: number): Promise<ItemDetail 
   if (!Number.isSafeInteger(itemId) || itemId <= 0 || itemId > 2_147_483_647) return null;
   const result = await db.execute(sql`
     SELECT i.id, i.name, i.quality,
-           coalesce(json_agg(json_build_object('suffixId', v.suffix_id, 'suffixName', v.suffix_name)
+           coalesce(json_agg(json_build_object('suffixId', v.suffix_id, 'suffixName', ${suffixName(sql`v.suffix_id`)})
                              ORDER BY v.suffix_id) FILTER (WHERE v.item_id IS NOT NULL), '[]') AS variants
       FROM auctions.items i
       LEFT JOIN auctions.item_variants v ON v.item_id = i.id
@@ -280,11 +291,10 @@ export async function getItemPrices(
 ): Promise<VariantPrice[]> {
   const result = await db.execute(sql`
     SELECT DISTINCT ON (s.suffix_id)
-           s.suffix_id, v.suffix_name, s.scanned_at, sc.source, sc.complete, s.auctions, s.quantity,
+           s.suffix_id, ${suffixName(sql`s.suffix_id`)} AS suffix_name, s.scanned_at, sc.source, sc.complete, s.auctions, s.quantity,
            s.min_unit_buyout, s.median_unit_buyout, s.min_unit_bid
       FROM auctions.scan_item_summaries s
       JOIN auctions.scans sc ON sc.id = s.scan_id
-      JOIN auctions.item_variants v ON v.item_id = s.item_id AND v.suffix_id = s.suffix_id
      WHERE s.market_id = ${input.marketId} AND s.item_id = ${input.itemId}
      ORDER BY s.suffix_id, s.scanned_at DESC
      LIMIT 100`);
@@ -351,14 +361,14 @@ export async function getLatestScan(
   const head = scan.rows[0];
   if (!head) return null;
   const result = await db.execute(sql`
-    SELECT s.item_id, i.name, i.quality, s.suffix_id, v.suffix_name, s.auctions, s.quantity,
-           s.min_unit_buyout, s.median_unit_buyout
-      FROM auctions.scan_item_summaries s
-      LEFT JOIN auctions.items i ON i.id = s.item_id
-      JOIN auctions.item_variants v ON v.item_id = s.item_id AND v.suffix_id = s.suffix_id
-     WHERE s.scan_id = ${num(head.id)}
-     ORDER BY i.name, s.item_id, s.suffix_id
-     LIMIT ${limit + 1}`);
+    SELECT x.*, ${suffixName(sql`x.suffix_id`)} AS suffix_name FROM (
+      SELECT s.item_id, ${itemFact.name} AS name, ${itemFact.quality} AS quality, s.suffix_id, s.auctions, s.quantity, s.min_unit_buyout, s.median_unit_buyout
+        FROM auctions.scan_item_summaries s ${joinItemFacts(sql`s.item_id`)}
+       WHERE s.scan_id = ${num(head.id)}
+       ORDER BY name, s.item_id, s.suffix_id
+       LIMIT ${limit + 1}
+    ) x
+     ORDER BY x.name, x.item_id, x.suffix_id`);
   return {
     scannedAt: new Date(head.scanned_at as string),
     source: head.source as "upload" | "seed",

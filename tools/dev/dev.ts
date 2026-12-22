@@ -26,7 +26,7 @@ const SITE_URL = `http://localhost:${WEB_PORT}`;
 const GROUP = "wowforever";
 const CLIENT = { clientId: "wowforever-dev", clientSecret: randomBytes(16).toString("hex") };
 
-const pg = await startTestPostgres();
+const pg = await startTestPostgres({ reference: true });
 const seeded = await seedSampleData(pg.db);
 const details = await storeMadeUpDetails(pg.db);
 const priced = await writeMadeUpCraftingPrices(pg.db, DEFAULT_MARKET_SLUG);

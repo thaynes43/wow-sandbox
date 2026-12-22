@@ -157,7 +157,7 @@ export default async function ItemPage({ params, searchParams }: { params: Param
         />
       ) : null}
 
-      <section aria-label="What it does" className={details.status === "found" ? "item-card w-fit min-w-56 max-w-sm p-3 text-sm" : "text-sm"}>
+      <section aria-label="What it does" className={details.status === "found" || details.known ? "item-card w-fit min-w-56 max-w-sm p-3 text-sm" : "text-sm"}>
         <ItemCard id={item.id} result={details} bonus={variant !== null && variant.suffixId !== 0} />
       </section>
 

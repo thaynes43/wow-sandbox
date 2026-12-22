@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RecipeSource, SourceId } from "../data/types.js";
 import { readOrigins, readSkills } from "./att.js";
 import { buildRecipes, formatRecipeFile } from "./build.js";
-import { parseCsv } from "./csv.js";
+import { readAttItems } from "@wow/game-data";
 import { readGathering } from "./gathering.js";
 import { countOf, readGameTables, type GameTables } from "./game.js";
 import { parseCategories, parseLuaValue } from "./lua.js";
@@ -96,24 +96,16 @@ h(-58,{n(340,{description="Sells \\"plans\\".",g={i(301,{cost={{"c",3402,45}}}),
 (_.OnInitDB.Special)(q(77,{g={r(3,{itemID=301})}}))}});
 end)`;
 
+const ATT_ITEMS = `
+[101]={class=7,name="Another Name for the Bar",q=1,subclass=7},
+[901]={b=1,class=4,iLvl=60,inventoryType=1,lvl=55,name="Helm of Hiding",q=3,subclass=4},
+`;
+
 const build = (t = tables(), skills = new Map([[1, 40], [5, 60]])) => {
   const game = readGameTables(t);
   const byItem = new Map(game.recipes.flatMap((r) => r.taughtBy.map((id): [number, number[]] => [id, [r.id]])));
-  return buildRecipes(game, readOrigins([ATT], new Set(game.recipes.map((r) => r.id)), byItem), skills, sources);
+  return buildRecipes(game, readOrigins([ATT], new Set(game.recipes.map((r) => r.id)), byItem), skills, readAttItems(ATT_ITEMS), sources);
 };
-
-describe("csv", () => {
-  it("reads quotes, commas and line breaks in fields", () => {
-    expect(parseCsv('﻿ID,Name\r\n1,"A ""b"", c"\n2,"two\nlines"\n')).toEqual([
-      { ID: "1", Name: 'A "b", c' },
-      { ID: "2", Name: "two\nlines" },
-    ]);
-  });
-  it("refuses a file that is cut short", () => {
-    expect(() => parseCsv('ID,Name\n1,"open')).toThrow(/quoted/);
-    expect(() => parseCsv("ID,Name\n1")).toThrow(/row 2/);
-  });
-});
 
 describe("lua", () => {
   it("reads calls, tables, keys and negative numbers, and skips functions", () => {
@@ -180,9 +172,10 @@ describe("what goes in", () => {
     expect(by["Hidden Helm"]).toMatchObject({ skill: 60, learned: ["vendor"], spec: "Armorsmith", taughtBy: [302] });
   });
 
-  it("names items without a record after the recipe", () => {
+  it("names an item by the game's tables, else by AllTheThings, else after its recipe", () => {
     const names = new Map(build().file.items.map((i) => [i.id, i]));
-    expect(names.get(901)).toEqual({ id: 901, name: "Hidden Helm", quality: null });
+    expect(names.get(101)).toEqual({ id: 101, name: "Test Bar", quality: 1 });
+    expect(names.get(901)).toEqual({ id: 901, name: "Helm of Hiding", quality: 3, binds: true });
     expect(names.get(302)).toEqual({ id: 302, name: "Recipe: Hidden Helm", quality: null });
     expect(names.get(201)).toEqual({ id: 201, name: "Test Sword", quality: 3, binds: true });
   });

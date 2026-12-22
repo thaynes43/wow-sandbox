@@ -1,22 +1,22 @@
 import type { ReactNode } from "react";
-import type { ItemDetails, ItemDetailsResult } from "@wow/auctions";
+import type { ItemDetails, ItemDetailsResult, KnownItem, NamedBy } from "@wow/auctions";
 import { ItemName } from "./item-name";
 import { Money } from "./money";
 
 // An item's card, in the order and colours of the game's own tooltip. The
-// floating card and the item page both show this one. Everything in it is
-// Blizzard's text, rendered as text.
+// floating card and the item page both show this one. The text is Blizzard's,
+// rendered as text; where Blizzard has no record, the card says what other
+// sources know (ADR-011) and that the rest is unknown.
 
 const wowhead = (id: number) => `https://www.wowhead.com/forever/item=${id}`;
 
 export function ItemCard({ id, result, bonus = false }: { id: number; result: ItemDetailsResult; bonus?: boolean }) {
   if (result.status !== "found") {
+    const { known, status } = result;
+    if (known) return <KnownCard known={known} status={status} />;
     return (
       <p className="text-fg-2">
-        {result.status === "no_record" ? "Blizzard has no record of this item." : "No details yet."}{" "}
-        <a href={wowhead(id)} target="_blank" rel="noreferrer" className="whitespace-nowrap">
-          See it on Wowhead
-        </a>
+        {status === "no_record" ? "Nobody has a record of this item." : "No details yet."} <Wowhead id={id} />
       </p>
     );
   }
@@ -46,6 +46,40 @@ export function ItemCard({ id, result, bonus = false }: { id: number; result: It
         {bonus ? "Its random bonus is not shown. " : ""}
         Source: Blizzard
       </p>
+    </div>
+  );
+}
+
+const Wowhead = ({ id }: { id: number }) => (
+  <a href={wowhead(id)} target="_blank" rel="noreferrer" className="whitespace-nowrap">
+    See it on Wowhead
+  </a>
+);
+
+const KNOWN_FROM: Record<NamedBy, string> = {
+  upload: "uploads and the game's files",
+  blizzard: "Blizzard",
+  game: "the game's files",
+  allthethings: "AllTheThings and the game's files",
+};
+
+/** What is known without Blizzard's record: what it is, not what it does. */
+function KnownCard({ known: k, status }: { known: KnownItem; status: "no_record" | "not_yet" }) {
+  return (
+    <div className="space-y-2.5 leading-snug">
+      <div>
+        <p className="text-base font-semibold">
+          <ItemName name={k.name ?? `Item ${k.id}`} quality={k.quality} />
+        </p>
+        <Pair left={k.slot} right={k.type === k.slot ? undefined : k.type} />
+        <Line>{k.category}</Line>
+        {k.itemLevel ? <Line>Item level {k.itemLevel}</Line> : null}
+        {k.requiredLevel ? <Line>Requires Level {k.requiredLevel}</Line> : null}
+      </div>
+      <p className="text-fg-2">
+        {status === "no_record" ? "The rest is not known." : "The rest is not here yet."} <Wowhead id={k.id} />
+      </p>
+      <p className="text-xs text-fg-3">Source: {k.namedBy ? KNOWN_FROM[k.namedBy] : "the game's files"}</p>
     </div>
   );
 }

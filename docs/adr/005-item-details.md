@@ -31,7 +31,7 @@ Checked against the live API on 2026-12-22 with about 1,300 calls to `/data/wow/
    - Pointing at a name, or tabbing to its link or tick box, shows the card as a tooltip.
    - A name that belongs to no link or control is a button, and touch screens get a small button beside the others. Either opens the card as a dialog and moves focus in, so a tap on a link or tick box still does its own job.
    - Escape or a press outside closes it.
-7. **Blizzard's text is text.** It is never rendered as HTML. Where Blizzard has no record the card says so and links to the item's Wowhead page. It never shows a guess.
+7. **Blizzard's text is text.** It is never rendered as HTML. Where Blizzard has no record the card shows what other sources know ([ADR-011](011-item-names-from-the-game.md)), says that the rest is not known, and links to the item's Wowhead page. It never shows a guess.
 8. **The favor page shows one line per reward,** built by `itemLine` from the details: slot, type and stats for gear, the effect for the rest. The search covers that line.
 9. **No icons.** Blizzard serves them from `render.worldofwarcraft.com`. Loading them from there would tell Blizzard which items each visitor looks at. Serving them ourselves takes a second call per item and a store for the images.
 
