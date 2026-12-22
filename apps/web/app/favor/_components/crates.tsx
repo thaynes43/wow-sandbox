@@ -1,4 +1,4 @@
-import { CRATES, findSupplyItem, REWARDS, SOURCES, type SourceId } from "@wow/favor";
+import { CRATES, findSupplyItem, LIMITS, REWARDS, SOURCES, type SourceId } from "@wow/favor";
 import { ItemName } from "../../auctions/_components/item-name";
 import { Unconfirmed } from "./unconfirmed";
 
@@ -15,7 +15,9 @@ export function Crates() {
         <h2 id="crates" className="text-base font-medium">
           Waylaid Crates
         </h2>
-        <span className="text-xs text-fg-3 sm:ml-auto">Fill with one of the bundles. Filled crates bind to you.</span>
+        <span className="text-xs text-fg-3 sm:ml-auto">
+          Fill with one of the bundles. Filled crates bind to you. {LIMITS.cratesPerDay ? `At most ${LIMITS.cratesPerDay} a day.` : "No daily limit is known."}
+        </span>
       </div>
       <div className="overflow-hidden rounded-lg border border-line bg-surface">
         <table className="w-full text-sm">

@@ -57,4 +57,4 @@ Every kind of crate means another search, another material and another stack to 
 ## Open questions
 
 - **Q-01: favor for Artisan crates.** Answered 2026-12-22: 20 for white and 40 for green. WoW Pilot carries a player report from 2026-11-12, and wow-professions and bald.gg give the same.
-- **Q-02: a daily limit.** None is known. If one turns up, `LIMITS.cratesPerDay` makes plans say how many days they take.
+- **Q-02: a daily limit.** None is known, and the page says so. If one turns up, `LIMITS.cratesPerDay` makes plans say how many days they take.
