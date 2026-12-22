@@ -424,9 +424,6 @@ importers:
       jose:
         specifier: 6.3.0
         version: 6.3.0
-      tsx:
-        specifier: 4.23.15
-        version: 4.23.15
     devDependencies:
       '@wow/config':
         specifier: workspace:*

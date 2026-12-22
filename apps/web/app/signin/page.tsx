@@ -32,8 +32,12 @@ export default async function SignInPage({
   const result = await currentViewer();
   if (result.status === "signed_in" && !error) redirect(next);
 
-  const message = error ? (MESSAGES[error] ?? "Sign-in failed. Try again.") : undefined;
   const configured = result.status !== "not_configured";
+  const message = !configured
+    ? MESSAGES.not_configured
+    : error
+      ? (MESSAGES[error] ?? "Sign-in failed. Try again.")
+      : undefined;
 
   return (
     <div className="mx-auto mt-6 max-w-sm sm:mt-16">
