@@ -79,6 +79,9 @@ function planView(plan: PlanView) {
   };
 }
 
+const MORE_MAY_BE_LISTED =
+  "The price levels read do not cover the whole amount. Only the cheapest levels of each item are read, so more may be listed at higher prices. The plan covers favorReachable.";
+
 const STATUS_TEXT: Record<FavorPlan["status"], string> = {
   nothing_chosen: "Choose rewards or a favor amount.",
   too_much: `More than ${PLAN_LIMITS.favor} favor left to earn in one plan. Choose less.`,
@@ -249,7 +252,7 @@ export function registerFavorTools(server: McpServer, db: Database): void {
       return ok({
         market: found.slug,
         status: result.status,
-        statusText: STATUS_TEXT[result.status],
+        statusText: result.moreMayBeListed ? MORE_MAY_BE_LISTED : STATUS_TEXT[result.status],
         note: PRICE_NOTE,
         priceSources: result.priceSources,
         sampleData: result.priceSources.includes("seed"),

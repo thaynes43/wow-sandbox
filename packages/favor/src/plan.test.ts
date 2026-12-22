@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { ItemPriceLevels } from "@wow/auctions";
+import { PRICE_LEVEL_LIMITS, type ItemPriceLevels } from "@wow/auctions";
 import { CRATES, LIMITS, MATERIALS, PLAN_LIMITS, REWARDS, searchRewards } from "./data/index.js";
 import { planFavor, pricedItemIds, SIMPLE_EXTRA_PERCENT, type PlanRequest } from "./plan.js";
 
@@ -143,6 +143,30 @@ describe("what cannot be bought", () => {
     const result = planFavor(want([BELT]), [listed(INGOTS, [[1, 2]]), listed(COPPER, [[1, 500]])]);
     expect(result).toMatchObject({ status: "short", favorReachable: 20 });
     expect(result.plan).toMatchObject({ crateCount: 2, favorLeft: -10 });
+  });
+
+  describe("when only the cheapest price levels were read", () => {
+    // As many levels as are ever read: one unit each, ever dearer.
+    const capped = (itemId: number) => listed(itemId, Array.from({ length: PRICE_LEVEL_LIMITS.levelsPerVariant }, (_, i) => [i + 1, 1] as [number, number]));
+    const plan = (prices: ItemPriceLevels[]) => planFavor({ faction: "alliance", rewards: [], favor: 6_000 }, prices);
+
+    it("does not claim that too little is listed", () => {
+      // 500 crates read, 600 needed, and there may be more.
+      expect(plan([capped(INGOTS), listed(COPPER, [[1, 50_000]])])).toMatchObject({ status: "short", favorReachable: 5_000, moreMayBeListed: true });
+      // The same with materials: 500 bars fill 25 crates.
+      expect(plan([listed(INGOTS, [[1, 900]]), capped(COPPER)])).toMatchObject({ status: "short", favorReachable: 250, moreMayBeListed: true });
+    });
+
+    it("still says so when something else runs out", () => {
+      // However many crates there are, the bars fill only ten.
+      expect(plan([capped(INGOTS), listed(COPPER, [[1, 200]])])).toMatchObject({ status: "short", favorReachable: 100, moreMayBeListed: false });
+      expect(plan([listed(INGOTS, [[1, 9]]), listed(COPPER, [[1, 50_000]])])).toMatchObject({ status: "short", moreMayBeListed: false });
+    });
+
+    it("is not mentioned when the plan covers everything", () => {
+      const ready = planFavor(want([BELT]), [capped(INGOTS), listed(COPPER, [[1, 50_000]])]);
+      expect(ready).toMatchObject({ status: "ready", moreMayBeListed: false });
+    });
   });
 
   it("limits what is left to earn, not what the rewards cost", () => {

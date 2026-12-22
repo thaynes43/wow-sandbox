@@ -41,7 +41,7 @@ Every kind of crate means another search, another material and another stack to 
 ### 4. What a plan never hides
 
 - An item nobody lists is never free: crates that depend on it are left out, by name.
-- When the listings run out, the plan covers what can be reached and says how much that is.
+- When the listings run out, the plan covers what can be reached and says how much that is. Only the 500 cheapest price levels of an item are read (ADR-003). When that cap is what ran out, the plan says so instead of claiming that too little is listed.
 - Prices are asking prices with their age. Blizzard is named when the prices are Blizzard's.
 
 ### 5. A section that uses another section

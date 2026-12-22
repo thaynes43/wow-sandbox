@@ -1,4 +1,4 @@
-import type { ItemPriceLevels } from "@wow/auctions";
+import { PRICE_LEVEL_LIMITS, type ItemPriceLevels } from "@wow/auctions";
 import {
   CAMPS,
   CRATES,
@@ -116,7 +116,7 @@ export type PlanStatus =
   | "covered"
   /** No crate has a price, so there is nothing to plan with. */
   | "no_prices"
-  /** The auction house has too few crates or materials for the whole amount. */
+  /** The listings we have do not cover the whole amount; `moreMayBeListed` says why. */
   | "short"
   | "ready";
 
@@ -129,6 +129,12 @@ export interface FavorPlan {
   favorToEarn: number;
   /** How much of that the listings can cover; below favorToEarn when status is "short". */
   favorReachable: number;
+  /**
+   * With status "short": the plan ran out of prices we read, not of listings.
+   * Only the cheapest price levels of an item are read, so for an item at that
+   * cap more may be for sale, and "not enough is listed" would be a guess.
+   */
+  moreMayBeListed: boolean;
   /** The recommended plan. */
   plan: PlanView | null;
   /** The cheapest plan, when it saves enough to be worth more trips. */
@@ -235,6 +241,7 @@ export function planFavor(request: PlanRequest, prices: readonly ItemPriceLevels
     favorHeld,
     favorToEarn,
     favorReachable: favorToEarn,
+    moreMayBeListed: false,
     plan: null,
     cheapest: null,
     extraCost: 0,
@@ -255,9 +262,10 @@ export function planFavor(request: PlanRequest, prices: readonly ItemPriceLevels
     target,
     extraPercent: SIMPLE_EXTRA_PERCENT,
   });
+  const moreMayBeListed = outcome.reachable < target && couldReach(target, crates, supplies, (itemId) => atLevelCap(priced.get(itemId)));
   if (!outcome.cheapest || !outcome.simplest) {
     const cratesPriced = crates.some((c) => priced.has(c.itemId));
-    return { ...result, status: cratesPriced ? "short" : "no_prices", favorReachable: 0 };
+    return { ...result, status: cratesPriced ? "short" : "no_prices", favorReachable: 0, moreMayBeListed };
   }
 
   const view = (solution: Solution): PlanView => {
@@ -320,10 +328,34 @@ export function planFavor(request: PlanRequest, prices: readonly ItemPriceLevels
     ...result,
     status: plan.favorLeft < 0 ? "short" : "ready",
     favorReachable: Math.min(favorToEarn, plan.favorFromCrates + plan.favorFromFirstCrates),
+    moreMayBeListed,
     plan,
     cheapest: extraCost >= WORTH_SHOWING_COPPER ? view(outcome.cheapest) : null,
     extraCost,
   };
+}
+
+/** True when an item has as many price levels as are ever read, so dearer ones may be missing. */
+function atLevelCap(listing: ItemPriceLevels | undefined): boolean {
+  return (listing?.levels.length ?? 0) >= PRICE_LEVEL_LIMITS.levelsPerVariant;
+}
+
+/** Whether the target would be in reach if every item at the level cap had no end. */
+function couldReach(
+  target: number,
+  crates: readonly Crate[],
+  supplies: ReadonlyMap<number, Supply>,
+  endless: (itemId: number) => boolean,
+): boolean {
+  const units = (itemId: number) => {
+    const s = supplies.get(itemId)!;
+    return endless(itemId) ? Infinity : s.owned + s.levels.reduce((sum, l) => sum + l.quantity, 0);
+  };
+  const most = crates.reduce((sum, c) => {
+    const fillable = c.fills.reduce((n, f) => n + Math.floor(units(f.itemId) / f.quantity), 0);
+    return sum + c.favor * Math.min(units(c.itemId), fillable);
+  }, 0);
+  return most >= target;
 }
 
 function costOf(listing: ItemPriceLevels, quantity: number): number | null {

@@ -31,7 +31,8 @@ export function Plan({ result, faction, marketLabel }: { result: FavorPlan; fact
       {status === "no_prices" ? <Notice>No auction prices for crates in {marketLabel} yet.</Notice> : null}
       {status === "short" ? (
         <Notice>
-          The auction house only has enough for {formatCount(result.favorReachable)} of {formatCount(result.favorToEarn)} favor.
+          {result.moreMayBeListed ? "The cheapest listings cover only" : "The auction house only has enough for"} {formatCount(result.favorReachable)} of{" "}
+          {formatCount(result.favorToEarn)} favor.{result.moreMayBeListed ? " There may be dearer ones we did not read." : ""}
         </Notice>
       ) : null}
 
