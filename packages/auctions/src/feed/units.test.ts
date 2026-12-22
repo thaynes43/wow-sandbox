@@ -127,6 +127,7 @@ describe("item names", () => {
       name: "Made-up Cloth",
       quality: 2,
     });
+    expect(parseItem(900001, { id: 900001, name: " Made-up\u0000 Cloth\n" }).name).toBe("Made-up Cloth");
     expect(parseItem(900001, { id: 900002, name: "Other" }).found).toBe(false);
     expect(parseItem(900001, { id: 900001, name: "" }).found).toBe(false);
     expect(parseItem(900001, null).found).toBe(false);

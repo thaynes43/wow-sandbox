@@ -215,12 +215,22 @@ describe("API item names and price levels follow the same expiry rules", () => {
 });
 
 describe("permanent history takes no API data", () => {
-  it("cannot attach scan price levels to an API snapshot", async () => {
-    const id = await snapshot("0 seconds", "1 day");
-    await rejects(
-      sql`INSERT INTO auctions.scan_price_levels (scan_id, item_id, suffix_id, unit_price, quantity) VALUES (${id}, 2589, 0, 100, 1)`,
-      /foreign key/,
-    );
+  it("keeps scan price levels to scans: they need a scan, and an API snapshot is not one", async () => {
+    await snapshot("0 seconds", "1 day");
+    // No scan exists at all, so no snapshot id can pass for one.
+    const scans = await pg.db.execute(sql`SELECT count(*)::int AS n FROM auctions.scans`);
+    expect(scans.rows[0]!.n).toBe(0);
+    const ids = await pg.db.execute(sql`SELECT id FROM auctions.api_snapshots`);
+    for (const row of ids.rows) {
+      await rejects(
+        sql`INSERT INTO auctions.scan_price_levels (scan_id, item_id, suffix_id, unit_price, quantity) VALUES (${Number(row.id)}, 2589, 0, 100, 1)`,
+        /foreign key/,
+      );
+    }
+    const refs = await pg.db.execute(sql`
+      SELECT confrelid::regclass::text AS target FROM pg_constraint
+       WHERE conrelid = 'auctions.scan_price_levels'::regclass AND contype = 'f' ORDER BY 1`);
+    expect(refs.rows.map((r) => r.target)).toEqual(["auctions.item_variants", "auctions.scans"]);
   });
 
   it("has no API source for scans", async () => {

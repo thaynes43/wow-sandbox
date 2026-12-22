@@ -22,7 +22,9 @@ const QUALITY: Record<string, number> = {
 
 export function parseItem(itemId: number, body: unknown): NameResult {
   const item = body as { id?: unknown; name?: unknown; quality?: { type?: unknown } } | null;
-  const name = typeof item?.name === "string" ? item.name.trim().slice(0, 200) : "";
+  // Control characters (U+0000 included, which Postgres text refuses) are dropped.
+  // eslint-disable-next-line no-control-regex
+  const name = typeof item?.name === "string" ? item.name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 200) : "";
   if (item?.id !== itemId || !name) return { itemId, found: false, name: null, quality: null };
   const quality = typeof item.quality?.type === "string" ? (QUALITY[item.quality.type] ?? null) : null;
   return { itemId, found: true, name, quality };

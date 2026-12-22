@@ -78,8 +78,17 @@ function checkPlausible(summary: Summary, previous: PreviousSnapshot | null, mar
   if (summary.invalid > listings * MAX_INVALID_SHARE) {
     throw new FeedRejected(`${summary.invalid} of ${listings} listings are malformed`);
   }
-  if (listings < config.minListings) {
-    throw new FeedRejected(`only ${listings} listings, fewer than the minimum of ${config.minListings}`);
+  // A few auctions with more than one bonus id are left out and counted; many
+  // would mean Blizzard changed the shape, and the listing key needs a decision.
+  if (summary.multiBonus > summary.auctionCount * MAX_INVALID_SHARE) {
+    throw new FeedRejected(`${summary.multiBonus} of ${summary.auctionCount} auctions carry more than one bonus id`);
+  }
+  // Each endpoint on its own, so an empty commodities list cannot hide behind a full auctions list.
+  if (summary.auctionCount < config.minListings) {
+    throw new FeedRejected(`only ${summary.auctionCount} auctions, fewer than the minimum of ${config.minListings}`);
+  }
+  if (summary.commodityCount < config.minListings) {
+    throw new FeedRejected(`only ${summary.commodityCount} commodities, fewer than the minimum of ${config.minListings}`);
   }
   if (previous && previous.houseId === market.houseId) {
     const floor = (n: number) => Math.floor(n * config.minRatio);
@@ -161,47 +170,64 @@ async function fetchAndWrite(opts: RunOptions, market: FeedMarket, marketId: num
   return { market: market.slug, status: "written", snapshotId };
 }
 
-/** Runs every configured market. Resolves true only if every market succeeded. */
+/**
+ * Runs every configured market. Resolves ok=true only if every market
+ * succeeded. One market's failure, at any step, does not stop the others or
+ * the purge.
+ */
 export async function runFeed(opts: RunOptions): Promise<{ ok: boolean; outcomes: MarketOutcome[] }> {
   const { db, client, config, log } = opts;
   const outcomes: MarketOutcome[] = [];
+  let ok = true;
   let namesLeft = config.nameBudget;
+  const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
   for (const market of config.markets) {
-    const marketId = await ensureMarket(db, market);
     let outcome: MarketOutcome;
+    let marketId: number;
     try {
+      marketId = await ensureMarket(db, market);
       outcome = await fetchAndWrite(opts, market, marketId);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
       const kind = error instanceof FeedRejected ? "rejected" : error instanceof BlizzardError ? "blizzard" : "error";
-      log("feed.failed", { market: market.slug, house: market.houseId, kind, error: message, keptPrevious: true });
-      outcomes.push({ market: market.slug, status: "failed", error: message });
+      log("feed.failed", { market: market.slug, house: market.houseId, kind, error: describe(error), keptPrevious: true });
+      outcomes.push({ market: market.slug, status: "failed", error: describe(error) });
+      ok = false;
       continue;
     }
     outcomes.push(outcome);
 
-    const thinned = await thinSnapshots(db, marketId);
-    if (thinned > 0) log("feed.thinned", { market: market.slug, snapshots: thinned });
+    try {
+      const thinned = await thinSnapshots(db, marketId);
+      if (thinned > 0) log("feed.thinned", { market: market.slug, snapshots: thinned });
 
-    // Names: the ids this snapshot lists, a few hundred per run.
-    if (outcome.snapshotId !== undefined && namesLeft > 0) {
-      const ids = await idsNeedingNames(db, outcome.snapshotId, namesLeft);
-      if (ids.length > 0) {
-        const lookup = await lookUpNames(client, market.region, ids, config.namePauseMs);
-        await storeNames(db, lookup.names);
-        namesLeft -= lookup.names.length;
-        log("feed.names", {
-          market: market.slug,
-          asked: lookup.names.length,
-          found: lookup.names.filter((n) => n.found).length,
-          ...(lookup.stoppedBy ? { stoppedBy: lookup.stoppedBy } : {}),
-        });
+      // Names: the ids this snapshot lists, a few hundred per run.
+      if (outcome.snapshotId !== undefined && namesLeft > 0) {
+        const ids = await idsNeedingNames(db, outcome.snapshotId, namesLeft);
+        if (ids.length > 0) {
+          const lookup = await lookUpNames(client, market.region, ids, config.namePauseMs);
+          await storeNames(db, lookup.names);
+          namesLeft -= lookup.names.length;
+          log("feed.names", {
+            market: market.slug,
+            asked: lookup.names.length,
+            found: lookup.names.filter((n) => n.found).length,
+            ...(lookup.stoppedBy ? { stoppedBy: lookup.stoppedBy } : {}),
+          });
+        }
       }
+    } catch (error) {
+      log("feed.upkeep_failed", { market: market.slug, error: describe(error) });
+      ok = false;
     }
   }
 
-  const purged = await purgeExpiredApiData(db);
-  if (purged.snapshots + purged.itemPrices + purged.itemNames + purged.priceLevels > 0) log("feed.purged", { ...purged });
-  return { ok: outcomes.every((o) => o.status !== "failed"), outcomes };
+  try {
+    const purged = await purgeExpiredApiData(db);
+    if (purged.snapshots + purged.itemPrices + purged.itemNames + purged.priceLevels > 0) log("feed.purged", { ...purged });
+  } catch (error) {
+    log("feed.purge_failed", { error: describe(error) });
+    ok = false;
+  }
+  return { ok, outcomes };
 }

@@ -250,11 +250,13 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
       if (!found) return fail(UNKNOWN_MARKET);
       const item = await getItemOverview(db, itemId, found.id);
       if (!item) return fail(`No item with id ${itemId}. Use auctions_search_items to find one.`);
+      // A named suffix id is used as given (the variant list is capped); an
+      // omitted one means no suffix, else the first variant.
       const variant =
         suffixId !== undefined && suffixId !== 0
-          ? item.variants.find((v) => v.suffixId === suffixId)
+          ? (item.variants.find((v) => v.suffixId === suffixId) ?? { suffixId, suffixName: null })
           : (item.variants.find((v) => v.suffixId === 0) ?? item.variants[0]);
-      if (!variant) return fail(`Item ${itemId} has no variant with suffix id ${suffixId ?? 0} in this market.`);
+      if (!variant) return fail(`Item ${itemId} has no variant in this market.`);
       const base = {
         item: { id: item.id, name: item.name, nameKnown: item.nameKnown, quality: item.quality },
         variant: { suffixId: variant.suffixId, variant: variantLabel(variant.suffixId, variant.suffixName) },

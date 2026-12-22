@@ -33,8 +33,8 @@ interface FakeState {
 function freshState(): FakeState {
   return {
     houseName: "Alliance Auction House",
-    auctions: makeAuctions(1500),
-    commodities: makeCommodities(400),
+    auctions: makeAuctions(3000),
+    commodities: makeCommodities(1200),
     lastModified: "Tue, 22 Dec 2026 10:15:00 GMT",
     tokenStatus: 200,
     houseStatus: 200,
@@ -149,7 +149,7 @@ describe("a good run", () => {
     const result = await run();
     expect(result.ok).toBe(true);
     const [snap] = await snapshots();
-    expect(snap!.auctions).toBe(1500);
+    expect(snap!.auctions).toBe(3000);
     const life = snap!.expires.getTime() - snap!.fetched.getTime();
     expect(life).toBeLessThanOrEqual(30 * DAY);
     expect(life).toBeGreaterThan(28 * DAY);
@@ -165,7 +165,7 @@ describe("a good run", () => {
     }
     // Blizzard's Last-Modified is the data's time.
     const meta = await pg.db.execute(sql`SELECT house_id, auctions_modified_at, commodity_count FROM auctions.api_snapshots`);
-    expect(meta.rows[0]).toMatchObject({ house_id: HOUSE, commodity_count: 400 });
+    expect(meta.rows[0]).toMatchObject({ house_id: HOUSE, commodity_count: 1200 });
     expect(new Date(meta.rows[0]!.auctions_modified_at as string).toUTCString()).toBe(state.lastModified);
     // The key went only to the token endpoint, the token only to the API.
     expect(state.requests[0]).toMatchObject({ path: "token" });
@@ -196,7 +196,7 @@ describe("a good run", () => {
   });
 
   it("leaves out auctions with more than one bonus id, counts them and logs them", async () => {
-    state.auctions = [...makeAuctions(1500), { id: 1, item: { id: 900001, bonus_lists: [7001, 7002] }, buyout: 5, quantity: 1 }];
+    state.auctions = [...makeAuctions(3000), { id: 1, item: { id: 900001, bonus_lists: [7001, 7002] }, buyout: 5, quantity: 1 }];
     await run();
     const meta = await pg.db.execute(sql`SELECT skipped_count FROM auctions.api_snapshots`);
     expect(meta.rows[0]!.skipped_count).toBe(1);
@@ -229,11 +229,20 @@ describe("a bad run leaves the last good data in place and fails", () => {
   });
 
   it("on an implausibly small response", async () => {
-    expect(await goodThenBad(() => (state.auctions = makeAuctions(700)))).toMatch(/only 700 auctions against 1500/);
+    expect(await goodThenBad(() => (state.auctions = makeAuctions(1200)))).toMatch(/only 1200 auctions against 3000/);
+  });
+
+  it("on an empty commodities list, even beside a full auctions list", async () => {
+    expect(await goodThenBad(() => (state.commodities = []))).toMatch(/only 0 commodities/);
+  });
+
+  it("when many auctions carry more than one bonus id", async () => {
+    const multi = Array.from({ length: 40 }, (_, i) => ({ id: 90_000 + i, item: { id: 900001, bonus_lists: [7001, 7002] }, buyout: 5, quantity: 1 }));
+    expect(await goodThenBad(() => (state.auctions = [...makeAuctions(3000), ...multi]))).toMatch(/40 of 3040 auctions carry more than one bonus id/);
   });
 
   it("on a response with many malformed listings", async () => {
-    expect(await goodThenBad(() => (state.auctions = [...makeAuctions(1500), ...Array.from({ length: 40 }, () => ({ item: {} }))]))).toMatch(
+    expect(await goodThenBad(() => (state.auctions = [...makeAuctions(3000), ...Array.from({ length: 60 }, () => ({ item: {} }))]))).toMatch(
       /malformed/,
     );
   });
@@ -264,7 +273,7 @@ describe("a bad run leaves the last good data in place and fails", () => {
 describe("price levels", () => {
   it("keeps levels for the newest snapshot only, replaced in the same write, without bid-only listings", async () => {
     state.auctions = [
-      ...makeAuctions(1500),
+      ...makeAuctions(3000),
       { id: 1, item: { id: 900001 }, buyout: 777, quantity: 1 },
       { id: 2, item: { id: 900001 }, buyout: 777, quantity: 1 },
       { id: 3, item: { id: 900001 }, bid: 5, quantity: 1 },
@@ -338,6 +347,18 @@ describe("item names", () => {
     state.requests = [];
     await run({ nameBudget: 1000 });
     expect(state.requests.filter((r) => r.path.startsWith("/data/wow/item/"))).toEqual([]);
+  });
+
+  it("refreshes found names before they lapse, but asks again about a missing one only after it expired", async () => {
+    await run({ nameBudget: 1000 });
+    // Bring one found and one missing record inside the refresh window.
+    await pg.db.execute(sql`UPDATE auctions.api_item_names SET expires_at = now() + interval '1 day' WHERE item_id IN (900001, 900002)`);
+    state.requests = [];
+    await run({ nameBudget: 1000 });
+    expect(state.requests.filter((r) => r.path.startsWith("/data/wow/item/")).map((r) => r.path)).toEqual(["/data/wow/item/900001"]);
+    const rows = await pg.db.execute(sql`
+      SELECT item_id, expires_at > now() + interval '20 days' AS renewed FROM auctions.api_item_names WHERE item_id IN (900001, 900002) ORDER BY item_id`);
+    expect(rows.rows.map((r) => r.renewed)).toEqual([true, false]);
   });
 
   it("spends at most the budget per run", async () => {

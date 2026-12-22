@@ -23,6 +23,8 @@ export const NAME_REFRESH_MS = 3 * DAY;
 export const KEEP_ALL_MS = 24 * HOUR;
 
 const INSERT_CHUNK = 1000;
+/** First key of the per-market advisory lock taken while a snapshot is written. */
+const SNAPSHOT_LOCK = 7319;
 
 export interface PreviousSnapshot {
   id: number;
@@ -99,6 +101,8 @@ async function insertChunks<T>(
 export async function writeSnapshot(db: Database, snapshot: NewSnapshot): Promise<number> {
   const expiresAt = new Date(snapshot.fetchedAt.getTime() + PRICE_RETENTION_MS);
   return db.transaction(async (tx) => {
+    // One writer per market at a time, so two runs cannot both keep levels.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SNAPSHOT_LOCK}, ${snapshot.marketId})`);
     const inserted = await tx.execute(sql`
       INSERT INTO auctions.api_snapshots
         (market_id, fetched_at, expires_at, house_id, auctions_modified_at, commodities_modified_at,
@@ -153,8 +157,9 @@ export async function thinSnapshots(db: Database, marketId: number, now: Date = 
 }
 
 /**
- * Item ids in a snapshot that need a name lookup: no live name yet, or one
- * that expires within NAME_REFRESH_MS. Names we own (auctions.items) are not
+ * Item ids in a snapshot that need a name lookup: no live record yet, or a
+ * found name that expires within NAME_REFRESH_MS. A "not found" record is
+ * asked again only once it has expired. Names we own (auctions.items) are not
  * looked up. Soon-to-expire names first, then the most-listed items.
  */
 export async function idsNeedingNames(db: Database, snapshotId: number, limit: number): Promise<number[]> {
@@ -166,7 +171,7 @@ export async function idsNeedingNames(db: Database, snapshotId: number, limit: n
       LEFT JOIN auctions.live_api_item_names n ON n.item_id = p.item_id
      WHERE p.snapshot_id = ${snapshotId}
        AND NOT EXISTS (SELECT 1 FROM auctions.items i WHERE i.id = p.item_id)
-       AND (n.item_id IS NULL OR n.expires_at < ${refreshBefore})
+       AND (n.item_id IS NULL OR (n.found AND n.expires_at < ${refreshBefore}))
      GROUP BY p.item_id, n.expires_at
      ORDER BY (n.expires_at IS NULL), n.expires_at, sum(p.auctions) DESC, p.item_id
      LIMIT ${limit}`);
