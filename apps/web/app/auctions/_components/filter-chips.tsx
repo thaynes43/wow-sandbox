@@ -6,7 +6,18 @@ import { KINDS, NO_FILTERS, QUALITIES, type View } from "../_lib/browse";
 type Filters = Partial<Omit<View, "sort">>;
 
 /** The filters in force, each a link that removes it. On a phone the panel is closed, so this is how they show. */
-export function FilterChips({ view, categories, link }: { view: View<string>; categories: AuctionCategory[]; link: (next: Filters) => string }) {
+export function FilterChips({
+  view,
+  categories,
+  link,
+  price = "Price",
+}: {
+  view: View<string>;
+  categories: AuctionCategory[];
+  link: (next: Filters) => string;
+  /** What the list calls its price filter. */
+  price?: string;
+}) {
   const chips: { label: string; without: Filters }[] = [];
   if (view.q) chips.push({ label: `“${view.q}”`, without: { q: "" } });
   if (view.category) chips.push({ label: categoryLabel(view.category, categories), without: { category: null } });
@@ -20,7 +31,7 @@ export function FilterChips({ view, categories, link }: { view: View<string>; ca
   }
   const money = (copper: number | null) => (copper === null ? null : formatMoney(copper).replace(/( 0s)?( 0c)$/, ""));
   if (view.minPrice !== null || view.maxPrice !== null) {
-    chips.push({ label: span("Price", money(view.minPrice), money(view.maxPrice)), without: { minPrice: null, maxPrice: null } });
+    chips.push({ label: span(price, money(view.minPrice), money(view.maxPrice)), without: { minPrice: null, maxPrice: null } });
   }
   if (view.minListed !== null) chips.push({ label: `${formatCount(view.minListed)} or more listed`, without: { minListed: null } });
   if (view.minChange !== null) chips.push({ label: `Changed by ${view.minChange}% or more`, without: { minChange: null } });

@@ -178,7 +178,7 @@ export function BrowseForm({ list = "items", market, view, sort, sortOptions, ca
           </Field>
         ) : null}
         <fieldset className="col-span-2 min-w-0 sm:w-48">
-          <legend className={legend}>{list === "deals" ? "Price" : "Lowest price"}</legend>
+          <legend className={legend}>{list === "deals" ? "Price each" : "Lowest price"}</legend>
           <Range>
             <input name="minprice" aria-label="Price from" placeholder="50s" defaultValue={view.minPrice === null ? "" : moneyInput(view.minPrice)} maxLength={20} {...typed} />
             <input name="maxprice" aria-label="Price to" placeholder="5g" defaultValue={view.maxPrice === null ? "" : moneyInput(view.maxPrice)} maxLength={20} {...typed} />

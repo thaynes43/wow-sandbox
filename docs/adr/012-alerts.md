@@ -37,7 +37,7 @@ Changing `AUTH_SECRET` makes the pair unreadable. A new one is then made and eve
 - **A person's own target price, and the deals that need no history** (ADR-010, decision 3). Deals against a usual price are not sent until they have been checked on real history: `ALERT_ON_USUAL_PRICE_DEALS`, one constant, off. The page says so.
 - **One message for everything new,** at most one an hour, because the data changes hourly. It names the item, the price and how many, and opens the item or, for several, the watchlist. It names Blizzard and the time of the data.
 - **Never twice for the same listing.** ADR-010's rule, with a memory of its own (`auctions.api_watch_alerted`), and two changes:
-  - What the person has looked at on the site is not sent either.
+  - What the person has looked at on the site, or an agent has told them, is not sent either. That is only what was named to them (ADR-010, decision 7).
   - A lower price is news only from 10% lower on. On a page every copper may count; a phone should not follow sellers undercutting each other.
 - **A listing that is gone is forgotten,** so the next one is news. The sender checks that every hour, for the site's star too. This lifts the cost that ADR-010 named: another listing at the same price is now called new once the first is gone.
 - **Quiet hours** from 23:00 to 08:00 and **five messages a day** unless the person chooses otherwise, on their own clock. The time zone comes from their first device. Nothing is stored up at night: in the morning they hear what is still there.
