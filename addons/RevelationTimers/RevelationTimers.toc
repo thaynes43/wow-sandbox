@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Revelation Timers
+## Notes: Serenity, Revelation and Innervate buff timers with a chime for Revelation. Use /revelation out of combat to preview and drag the row.
+## Version: 1.3.1
+## X-License: MIT
+## SavedVariablesPerCharacter: RevelationTimersDB
+## OptionalDeps: Blizzard_AuraContainer
+
+RevelationTimers.lua
