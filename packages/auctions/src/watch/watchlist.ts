@@ -19,8 +19,12 @@ import { SNAPSHOT_DATA_AT } from "../queries.js";
 // twice: an auction lasts two days at most and keeps its price, so whatever
 // asks the shown price or more within two days, in Blizzard's time, may be the
 // same one and stays quiet. A cheaper one is new, and so is anything later.
+//
+// Shown means named, one by one: whoever says "seen" passes back exactly what
+// they named (ShownWatch), never "whatever qualifies now".
 
-export const WATCH_LIMITS = { perPerson: 200, target: 99_999_999_999 } as const;
+/** `named`: how many matches of one watch are named at once. */
+export const WATCH_LIMITS = { perPerson: 200, target: 99_999_999_999, named: 10 } as const;
 
 /** How long an auction can last (ADR-008). */
 export const AUCTION_LASTS = sql.raw("interval '48 hours'");
@@ -37,6 +41,7 @@ export interface WatchKey {
 
 export interface WatchHit {
   suffixId: number;
+  suffixName: string | null;
   unitPrice: number;
   /** Not shown to the person yet. */
   isNew: boolean;
@@ -132,7 +137,7 @@ export async function listWatches(db: Database, input: { userId: string; marketI
            ${suffixName(sql`t.suffix_id`)} AS watched_suffix_name,
            h.id AS snapshot_id, h.data_at,
            low.suffix_id AS low_suffix_id, ${suffixName(sql`low.suffix_id`)} AS low_suffix_name, low.min_unit_buyout AS low,
-           (SELECT json_agg(json_build_object('suffixId', x.suffix_id, 'unitPrice', x.unit_price, 'isNew', x.is_new) ORDER BY x.unit_price, x.suffix_id)
+           (SELECT json_agg(json_build_object('suffixId', x.suffix_id, 'suffixName', ${suffixName(sql`x.suffix_id`)}, 'unitPrice', x.unit_price, 'isNew', x.is_new) ORDER BY x.unit_price, x.suffix_id)
               FROM hits x WHERE x.watch_id = t.id) AS hits,
            lot.units AS target_units, lot.cost AS target_cost, ${DEAL_COLUMNS}
       FROM mine t
@@ -245,42 +250,66 @@ export interface ShownWatch {
   hits: { suffixId: number; unitPrice: number }[];
 }
 
+/**
+ * The matches of a watch that pages and tools name: new ones first, then the
+ * cheapest. One beyond the limit is not shown, so it stays new and gets its turn.
+ */
+export const namedHits = (w: Pick<Watch, "hits">): WatchHit[] => [...w.hits].sort((a, b) => Number(b.isNew) - Number(a.isNew)).slice(0, WATCH_LIMITS.named);
+
 export const shownWatches = (watches: readonly Watch[]): ShownWatch[] =>
-  watches.flatMap((w) => (w.snapshotId === null ? [] : [{ watchId: w.id, snapshotId: w.snapshotId, hits: w.hits.map(({ suffixId, unitPrice }) => ({ suffixId, unitPrice })) }]));
+  watches.flatMap((w) => (w.snapshotId === null ? [] : [{ watchId: w.id, snapshotId: w.snapshotId, hits: namedHits(w).map(({ suffixId, unitPrice }) => ({ suffixId, unitPrice })) }]));
 
 /**
- * Remembers what the user has been shown. Other people's watches are left
- * alone. What was shown before is forgotten only when the data shows it is
- * gone: a listing that merely stopped being a deal could become one again.
+ * Remembers what the user has been shown, and says how many of the matches it
+ * took. It takes a match only on the user's own watch and at the price the data
+ * really held. What was shown before is forgotten only when the data shows it
+ * is gone: a listing that merely stopped being a deal could become one again.
+ *
+ * What was shown may be hours old by now. Then newer memory stays, and a
+ * listing that has gone since is not remembered: the next one is news.
  */
-export async function markWatchesSeen(db: Database, input: { userId: string; shown: readonly ShownWatch[] }): Promise<void> {
+export async function markWatchesSeen(db: Database, input: { userId: string; shown: readonly ShownWatch[] }): Promise<number> {
   const shown = input.shown.filter((w) => UUID.test(w.watchId) && Number.isSafeInteger(w.snapshotId)).slice(0, WATCH_LIMITS.perPerson);
-  if (shown.length === 0) return;
+  if (shown.length === 0) return 0;
   const rows = shown.flatMap((w): { watch_id: string; snapshot_id: number; suffix_id: number | null; unit_price: number | null }[] => {
-    const hits = w.hits.filter((hit) => isInt(hit.suffixId, -MAX_INT) && Number.isSafeInteger(hit.unitPrice) && hit.unitPrice > 0).slice(0, 100);
+    const hits = w.hits.filter((hit) => isInt(hit.suffixId, -MAX_INT) && Number.isSafeInteger(hit.unitPrice) && hit.unitPrice > 0).slice(0, WATCH_LIMITS.named);
     const of = { watch_id: w.watchId, snapshot_id: w.snapshotId };
     return hits.length > 0 ? hits.map((hit) => ({ ...of, suffix_id: hit.suffixId, unit_price: hit.unitPrice })) : [{ ...of, suffix_id: null, unit_price: null }];
   });
   // Only the user's own watches, each with a live snapshot of its own market.
   const own = sql`
-      SELECT w.id AS watch_id, w.item_id, x.suffix_id, x.unit_price, b.id AS snapshot_id, ${SNAPSHOT_DATA_AT} AS data_at, b.fetched_at, b.expires_at
+      SELECT w.id AS watch_id, w.item_id, w.market_id, x.suffix_id, x.unit_price, b.id AS snapshot_id, ${SNAPSHOT_DATA_AT} AS data_at, b.fetched_at, b.expires_at
         FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS x (watch_id uuid, snapshot_id bigint, suffix_id integer, unit_price bigint)
         JOIN auctions.watches w ON w.id = x.watch_id AND w.user_id = ${input.userId}
-        JOIN auctions.live_api_snapshots b ON b.id = x.snapshot_id AND b.market_id = w.market_id`;
-  await db.transaction(async (tx) => {
+        JOIN auctions.live_api_snapshots b ON b.id = x.snapshot_id AND b.market_id = w.market_id
+       WHERE x.suffix_id IS NULL
+          OR EXISTS (SELECT 1 FROM auctions.live_api_item_prices p
+                      WHERE p.snapshot_id = b.id AND p.item_id = w.item_id AND p.suffix_id = x.suffix_id AND p.min_unit_buyout = x.unit_price)`;
+  return db.transaction(async (tx) => {
     // The lock keeps two open pages from inserting the same row at once.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${WATCH_LOCK}, hashtext(${input.userId}))`);
     await tx.execute(sql`
       WITH own AS MATERIALIZED (${own})
       DELETE FROM auctions.api_watch_seen s USING own
-       WHERE own.watch_id = s.watch_id
+       WHERE own.watch_id = s.watch_id AND s.data_at <= own.data_at
          AND (own.suffix_id = s.suffix_id
               OR NOT EXISTS (SELECT 1 FROM auctions.live_api_item_prices p
                               WHERE p.snapshot_id = own.snapshot_id AND p.item_id = own.item_id AND p.suffix_id = s.suffix_id
                                 AND p.min_unit_buyout <= s.unit_price))`);
-    await tx.execute(sql`
-      INSERT INTO auctions.api_watch_seen (watch_id, suffix_id, unit_price, data_at, fetched_at, expires_at)
-      SELECT watch_id, suffix_id, unit_price, data_at, fetched_at, expires_at FROM (${own}) own WHERE suffix_id IS NOT NULL
-      ON CONFLICT (watch_id, suffix_id) DO NOTHING`);
+    const taken = await tx.execute(sql`
+      WITH own AS MATERIALIZED (${own}), added AS (
+        INSERT INTO auctions.api_watch_seen (watch_id, suffix_id, unit_price, data_at, fetched_at, expires_at)
+        SELECT watch_id, suffix_id, unit_price, data_at, fetched_at, expires_at FROM own
+         WHERE suffix_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM auctions.live_api_snapshots later
+                            WHERE later.market_id = own.market_id AND later.fetched_at > own.fetched_at
+                              AND NOT EXISTS (SELECT 1 FROM auctions.live_api_item_prices p
+                                               WHERE p.snapshot_id = later.id AND p.item_id = own.item_id AND p.suffix_id = own.suffix_id
+                                                 AND p.min_unit_buyout <= own.unit_price))
+         ORDER BY data_at DESC
+        ON CONFLICT (watch_id, suffix_id) DO NOTHING
+      )
+      SELECT count(suffix_id) AS n FROM own`);
+    return num(taken.rows[0]!.n);
   });
 }

@@ -9,6 +9,7 @@ import {
   findWatch,
   listWatches,
   markWatchesSeen,
+  namedHits,
   removeWatch,
   saveWatch,
   shownWatches,
@@ -260,10 +261,84 @@ describe("the heads up", () => {
     await snapshot(hour(1), [[RING, [100], 7001], other, [RING, [350], 7003]]);
     expect(await counts(ada)).toEqual([1, 1, 1]);
     expect((await watches(ada))[0]!.hits).toEqual([
-      { suffixId: 7001, unitPrice: 100, isNew: false },
-      { suffixId: 7002, unitPrice: 300, isNew: false },
-      { suffixId: 7003, unitPrice: 350, isNew: true },
+      { suffixId: 7001, suffixName: null, unitPrice: 100, isNew: false },
+      { suffixId: 7002, suffixName: null, unitPrice: 300, isNew: false },
+      { suffixId: 7003, suffixName: null, unitPrice: 350, isNew: true },
     ]);
+  });
+
+  it("covers what was shown and nothing that qualifies since: a watch added, a target raised", async () => {
+    await snapshot(hour(0), [[BLADE, [90, 500]], [CLOTH, [300]], [RING, [100], 7001], [RING, [400], 7002]]);
+    await watch(ada, BLADE, { target: 100 });
+    await watch(ada, CLOTH, { target: 200 });
+    await watch(ada, RING, { target: 100 });
+    const shown = shownWatches(await watches(ada));
+    // On another device, in the same hour's data.
+    await watch(ada, CLOTH, { target: 300 });
+    await watch(ada, RING, { target: 400 });
+    await watch(ada, RING, { suffixId: 7002, target: 400 });
+    const once = await markWatchesSeen(pg.db, { userId: ada, shown });
+    const fresh = async () => (await watches(ada)).flatMap((w) => w.hits.filter((hit) => hit.isNew).map((hit) => [w.itemId, w.suffixId, hit.suffixId]));
+    const left = [[CLOTH, null, 0], [RING, null, 7002], [RING, 7002, 7002]];
+    expect(await fresh()).toEqual(left);
+    // Saying it again changes nothing.
+    expect(await markWatchesSeen(pg.db, { userId: ada, shown })).toBe(once);
+    expect(once).toBe(2);
+    expect(await fresh()).toEqual(left);
+  });
+
+  it("names new matches first and takes only the named ones, so that every one gets its turn", async () => {
+    const variants = Array.from({ length: WATCH_LIMITS.named + 2 }, (_, i): Listing => [RING, [100 + i], 7001 + i]);
+    await snapshot(hour(0), variants);
+    await watch(ada, RING, { target: 1_000 });
+    const [first] = await look(ada);
+    expect(namedHits(first!).map((hit) => hit.suffixId)).toEqual(variants.slice(0, WATCH_LIMITS.named).map(([, , bonus]) => bonus));
+    expect(await counts(ada)).toEqual([1, 1, 1]);
+    const [second] = await look(ada);
+    expect(namedHits(second!).slice(0, 3).map((hit) => [hit.suffixId, hit.isNew])).toEqual([[7011, true], [7012, true], [7001, false]]);
+    expect(await counts(ada)).toEqual([1, 1, 0]);
+  });
+
+  it("said late, still counts for what was shown, and neither hides nor brings back anything else", async () => {
+    await snapshot(hour(0), listing(90, 200));
+    await watch(ada, BLADE, { target: 100 });
+    const early = shownWatches(await watches(ada));
+    await snapshot(hour(1), listing(90, 200));
+    expect(await markWatchesSeen(pg.db, { userId: ada, shown: early })).toBe(1);
+    expect(await counts(ada)).toEqual([1, 1, 0]);
+
+    // A cheaper one came since. It is new, until it was shown as well; then an old page changes nothing.
+    await snapshot(hour(2), listing(80, 90));
+    await markWatchesSeen(pg.db, { userId: ada, shown: early });
+    expect(await counts(ada)).toEqual([1, 1, 1]);
+    await look(ada);
+    expect(await markWatchesSeen(pg.db, { userId: ada, shown: early })).toBe(1);
+    expect(await counts(ada)).toEqual([1, 1, 0]);
+    // Both at once, in any order: the newest counts.
+    await markWatchesSeen(pg.db, { userId: ada, shown: [...early, ...shownWatches(await watches(ada))] });
+    expect((await pg.db.execute(sql`SELECT unit_price::int AS price FROM auctions.api_watch_seen`)).rows).toEqual([{ price: 80 }]);
+  });
+
+  it("said late about a listing that has gone since, leaves the next one new", async () => {
+    await snapshot(hour(0), listing(90));
+    await watch(ada, BLADE, { target: 100 });
+    const early = shownWatches(await watches(ada));
+    await snapshot(hour(1), listing(500));
+    await snapshot(hour(2), listing(90));
+    await markWatchesSeen(pg.db, { userId: ada, shown: early });
+    expect(await counts(ada)).toEqual([1, 1, 1]);
+  });
+
+  it("takes no price the data did not hold", async () => {
+    await snapshot(hour(0), listing(90));
+    await watch(ada, BLADE, { target: 100 });
+    const [shown] = shownWatches(await watches(ada));
+    for (const wrong of [{ suffixId: 0, unitPrice: 9 }, { suffixId: 0, unitPrice: 900 }, { suffixId: 7001, unitPrice: 90 }]) {
+      expect(await markWatchesSeen(pg.db, { userId: ada, shown: [{ ...shown!, hits: [wrong] }] })).toBe(0);
+    }
+    expect(await counts(ada)).toEqual([1, 1, 1]);
+    expect(await markWatchesSeen(pg.db, { userId: ben, shown: [shown!] })).toBe(0);
+    expect(await markWatchesSeen(pg.db, { userId: ada, shown: [shown!] })).toBe(1);
   });
 
   it("remembers prices no longer than Blizzard's data may be kept, and survives nonsense", async () => {

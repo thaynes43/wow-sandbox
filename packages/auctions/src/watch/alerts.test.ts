@@ -168,6 +168,26 @@ describe("never twice for the same listing", () => {
     expect((await countWatches(pg.db, ada)).fresh).toBe(1);
   });
 
+  it("is quiet about what an agent told an hour ago, and speaks of what nobody was shown", async () => {
+    await watch(ada, BLADE, { target: 25_000 });
+    await watch(ada, CLOTH, { target: 5_000 });
+    await writeListings(pg.db, { at: hour(1), listings: [[BLADE, [20_000]], [CLOTH, [9_000]]] });
+    const told = shownWatches(await listWatches(pg.db, { userId: ada }));
+    await watch(ada, CLOTH, { target: 9_000 }); // now it qualifies, in the same data
+    await writeListings(pg.db, { at: hour(2), listings: [[BLADE, [20_000]], [CLOTH, [9_000]]] });
+    await markWatchesSeen(pg.db, { userId: ada, shown: told });
+    expect(await look(2)).toEqual(["Made-up Cloth: 90s"]);
+    // The blade sells, and another comes at its price. An agent that only now says what it told at first hides neither.
+    await writeListings(pg.db, { at: hour(3), listings: [[BLADE, [100_000]]] });
+    await writeListings(pg.db, { at: hour(4), listings: [[BLADE, [20_000]]] });
+    await markWatchesSeen(pg.db, { userId: ada, shown: told });
+    expect(await look(4)).toEqual(["Made-up Blade: 2g"]);
+    // And saying it once more repeats nothing.
+    await markWatchesSeen(pg.db, { userId: ada, shown: told });
+    expect(await look(4, {}, 40)).toEqual([]);
+    expect(await at(5, [[BLADE, [20_000]]])).toEqual([]);
+  });
+
   it("tells later what no device could be told", async () => {
     await watch(ada, BLADE, { target: 25_000 });
     push.answer(500);

@@ -227,6 +227,23 @@ describe("the list of deals", () => {
     expect(await found({ costMax: 10_000 })).toEqual([[RING, CLOTH], 0]);
   });
 
+  it("holds a price per unit against every unit of a deal, and never cuts a lot to fit", async () => {
+    const blade = async (priceMax: number) => (await deals({ query: "blade", priceMax })).total;
+    expect([await blade(39_999), await blade(40_000)]).toEqual([0, 1]);
+
+    // A vendor pays 900, so two auctions at two prices are one deal that costs 300.
+    await snapshot(new Date(now.getTime() + 60_000), [[CLOTH, [100, 200]]], true);
+    const cloth = async (filters: DealFilters) => (await deals({ query: "cloth", ...filters })).rows.map((r) => [r.from, r.upTo, r.units, r.cost, r.gain]);
+    const lot = [[100, 200, 2, 300, 1_500]];
+    expect(await cloth({})).toEqual(lot);
+    for (const priceMax of [99, 100, 150, 199]) expect(await cloth({ priceMax }), `at most ${priceMax}`).toEqual([]);
+    expect(await cloth({ priceMax: 200 })).toEqual(lot);
+    expect(await cloth({ priceMin: 100, priceMax: 200 })).toEqual(lot);
+    expect(await cloth({ priceMin: 101 })).toEqual([]);
+    expect(await cloth({ costMax: 299 })).toEqual([]);
+    expect(await cloth({ costMax: 300 })).toEqual(lot);
+  });
+
   it("marks the item in the auction browser with its best deal", async () => {
     const { rows } = (await browseAuctions(pg.db, { marketId, sort: { by: "name", descending: false } }))!;
     expect(rows.map((r) => [r.itemId, r.deal])).toEqual([
