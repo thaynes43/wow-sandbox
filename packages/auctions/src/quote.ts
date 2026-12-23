@@ -18,7 +18,7 @@ export const QUOTE_LIMITS = {
   /** Prices shown per item. The cost always counts all of them. */
   prices: 50,
   pricesDefault: 10,
-  /** Variants offered to choose from. The busiest item had 37 on 2026-12-22. */
+  /** Variants offered to choose from. The busiest items have a little over 30 (ADR-006). */
   variants: 40,
   /** Items offered when a name fits none or several. */
   similar: 5,
