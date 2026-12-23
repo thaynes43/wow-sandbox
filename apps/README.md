@@ -38,6 +38,7 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | `auctions_watch_item`, `auctions_unwatch_item`, `auctions_mark_watchlist_seen` | Change the caller's own watchlist. Need the `personal` scope |
 | `auctions_search_items` | Items by name or id with the latest lowest buyout, at most 25 |
 | `auctions_get_item_price` | An item's latest prices per variant in one market, and its tooltip |
+| `auctions_price_quantity` | What a number of units costs now and the stock at each price, for a shopping list of at most 20 items ([ADR-014](../docs/adr/014-pricing-a-quantity.md)) |
 | `auctions_get_item_history` | Per-scan history of one variant, at most 200 points and 365 days |
 | `auctions_get_item_records` | A variant's all-time low and high from uploaded full scans, with dates |
 | `auctions_create_upload_link` | A one-time link to send an Auctioneer export to. Needs the `upload` scope |
