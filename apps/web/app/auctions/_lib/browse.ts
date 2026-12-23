@@ -13,7 +13,8 @@ import { moneyInput, parseMoney } from "@wow/auctions/money";
 //   page=3
 //   m=us-normal-horde        the market
 // The deals page (/auctions/deals) shares all of this, sorts by gain, off,
-// price, cost and name, and adds:
+// price, cost and name, holds minprice and maxprice against every unit of a
+// deal, and adds:
 //   kind=usual | rest | vendor  what the deal is measured against
 //   mingain=5g maxcost=20g      of the whole lot
 // Anything malformed is dropped, never an error page. No server imports: the

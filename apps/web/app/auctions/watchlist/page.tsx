@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { db } from "@wow/db";
-import { listMarkets, listWatches, shownWatches, variantLabel, WATCH_LIMITS, type Watch } from "@wow/auctions";
+import { listMarkets, listWatches, namedHits, shownWatches, variantLabel, WATCH_LIMITS, type Watch } from "@wow/auctions";
 import { formatCount } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
 import { AuctionsNav } from "../_components/auctions-nav";
@@ -110,6 +110,7 @@ function Row({ watch: w, market, marketLabel }: { watch: Watch; market: string; 
               <DealReason deal={w.deal} />
             </Small>
           ) : null}
+          {w.hits.length > 1 ? <Variants watch={w} /> : null}
         </div>
         <div className="shrink-0 text-right">
           {lowest ? <Money copper={w.deal?.from ?? lowest.unitPrice} pad={false} className={w.hits.length > 0 ? "font-semibold" : ""} /> : <span className="text-fg-3">Not listed</span>}
@@ -130,6 +131,29 @@ function Row({ watch: w, market, marketLabel }: { watch: Watch; market: string; 
       </details>
     </li>
   );
+}
+
+/** Each variant that qualifies, where several do. The list counts as seen, so it has to name them. */
+function Variants({ watch }: { watch: Watch }) {
+  const named = namedHits(watch);
+  const more = watch.hits.length - named.length;
+  const fresh = named.filter((hit) => hit.isNew);
+  const before = named.filter((hit) => !hit.isNew);
+  const lines = [
+    { label: "New:", hits: fresh },
+    { label: "Seen before:", hits: before },
+  ].filter((line) => line.hits.length > 0);
+  return lines.map(({ label, hits }, i) => (
+    <ul key={label} className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-fg-2">
+      {lines.length > 1 ? <li className="font-medium text-fg">{label}</li> : null}
+      {hits.map((hit) => (
+        <li key={hit.suffixId}>
+          {variantLabel(hit.suffixId, hit.suffixName)} <Money copper={hit.unitPrice} pad={false} />
+        </li>
+      ))}
+      {more > 0 && i === lines.length - 1 ? <li className="text-fg-3">{formatCount(more)} more</li> : null}
+    </ul>
+  ));
 }
 
 function Small({ children, strong = false }: { children: ReactNode; strong?: boolean }) {

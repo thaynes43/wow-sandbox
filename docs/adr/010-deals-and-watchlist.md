@@ -51,6 +51,8 @@ ADR-009 had its own version for the planner: seven days, plain items only, one s
 
 How many there are, what all of them cost, what they would leave if sold at their worth after the 5% cut, and what the worth rests on: "Usually 1g over 9 days", "Others ask 10g or more · no price history yet", "A vendor pays 4s". They are asking prices. Nothing says that anyone buys.
 
+**A limit per unit holds for every unit** *(added 2026-12-23, OP1444; until then only the cheapest unit was checked).* A lot can have two prices. With "at most 1g 50s each", a lot of one at 1g and one at 2g is left out, on the page ("Price each") and in the tool. It is not cut down to the cheap one, because its worth and gain are worked out for the whole lot. The orders by price go by the lowest price in the lot, which is the one a row shows first.
+
 ### 5. Deals are worked out once, by the feed
 
 - After each snapshot, in a transaction of its own (`buildDeals`). If it fails, the prices stay, the run exits non-zero, and deals show again with the next snapshot.
@@ -69,10 +71,14 @@ How many there are, what all of them cost, what they would leave if sold at thei
 - The cost: another seller's listing at the same or a higher price within those two days counts but is not called new. *Since ADR-012 only while the first one is still there.*
 - What was shown is remembered in `auctions.api_watch_seen`. It holds Blizzard's prices, so it expires like them.
 - Opening the page marks it as seen, once the list is on screen. An agent says so with `auctions_mark_watchlist_seen` after telling its user.
+- **Seen means named** *(2026-12-23, OP1444).* Whoever says "seen" passes back what they named: the watch, the snapshot, and each variant with its price. `markWatchesSeen` never looks up what qualifies now, so a watch added or a target raised in between stays new. It checks that the watch is the person's own and that the snapshot really held that price.
+- Where several variants of a watched item qualify, the page and the tool name each, new ones first, ten at most. The rest is counted, stays new and gets its turn. Before, only the best one was shown and all were marked.
+- What was shown may be said late: a page left open, an agent that waited for its user. It then counts for the hour it was shown in. It does not replace newer memory, and a listing that has gone since is not remembered, so that the next one is still news here and on the phone (ADR-012).
 
 ### 8. Agents
 
 - `auctions_find_deals` and `auctions_get_watchlist` read. `auctions_watch_item`, `auctions_unwatch_item` and `auctions_mark_watchlist_seen` change the watchlist.
+- **An agent marks by key** *(2026-12-23, OP1444).* Every watch that qualifies comes with a `seenKey`, the watch, snapshot, variants and prices written as one short text. The agent passes back the keys of what it told its user, at most 200. It used to pass the time of the data, which cannot say what was shown. A key and not one value for the whole answer, because an agent often tells its user of three out of ten. A key that got changed on the way is refused, which costs a repeat and hides nothing. An agent connected before that sends only a time is told what to call instead, and nothing is marked: guessing what it showed would bring the fault back.
 - **One scope for a person's own settings: `personal`** (coordinator's ruling, 2026-12-22). It covers the watchlist and the professions of ADR-009, and whatever a later tool keeps for one person. With a scope per tool, people would have to connect their agents again for each. `upload` stays apart, because it changes data everyone sees.
 - Reading one's own watchlist, professions and uploads needs only `read`, and its line on the consent screen says so.
 - **The scope `professions` is gone.** It was live for a few hours, and no agent had connected by then. A token that has it keeps reading. When it tries to change something, it is told to connect again, like any other without `personal`.

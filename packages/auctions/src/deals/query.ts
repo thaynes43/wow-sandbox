@@ -15,6 +15,7 @@ export interface DealSort {
   descending: boolean;
 }
 
+/** priceMin and priceMax hold for every unit of a deal: none asks less, none asks more. */
 export interface DealFilters extends Pick<BrowseFilters, "query" | "category" | "qualities" | "levelMin" | "levelMax" | "priceMin" | "priceMax"> {
   kind?: DealKind | null;
   /** What the whole lot gains, in copper. */
@@ -89,17 +90,20 @@ export async function listDeals(
   db: Database,
   input: { marketId: number; filters?: DealFilters; sort: DealSort; page?: number; pageSize?: number },
 ): Promise<DealResult | null> {
-  const { kind, gainMin, costMax } = input.filters ?? {};
+  const { priceMax, kind, gainMin, costMax, ...filters } = input.filters ?? {};
   const result = await pageOfItems(db, {
     ...input,
+    filters,
     also: [
+      // The browser's own filter would check the cheapest unit, and a lot is never cut to fit.
+      ...(given(priceMax) ? [sql`to_unit_price <= ${copper(priceMax)}`] : []),
       ...(kind ? [sql`kind = ${kind}`] : []),
       ...(given(gainMin) ? [sql`gain >= ${copper(gainMin)}`] : []),
       ...(given(costMax) ? [sql`cost <= ${copper(costMax)}`] : []),
     ],
     suffix: sql`suffix_id`,
     order: sql`${ORDERS[input.sort.by](input.sort.descending ? sql`DESC` : sql`ASC`)}, item_id, suffix_id`,
-    // min_unit_buyout is the name the shared price filter knows.
+    // min_unit_buyout is the name the shared filter knows for the lowest price.
     listed: sql`
       SELECT t.item_id, ${ITEM_FACTS}, ${DEAL_COLUMNS}, deal.from_unit_price AS min_unit_buyout
         FROM auctions.live_api_deals deal CROSS JOIN LATERAL (SELECT deal.item_id) t ${joinItemFacts(sql`t.item_id`)}

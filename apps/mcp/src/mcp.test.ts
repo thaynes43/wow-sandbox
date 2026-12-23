@@ -815,7 +815,7 @@ describe("deals and the watchlist", () => {
     for (const [name, args] of [
       ["auctions_watch_item", { itemId: BARGAIN, market }],
       ["auctions_unwatch_item", { watchId: "00000000-0000-4000-8000-000000000000" }],
-      ["auctions_mark_watchlist_seen", { asOf: newest.toISOString(), market }],
+      ["auctions_mark_watchlist_seen", { seenKeys: ["00000000-0000-4000-8000-000000000000.1.0:1"] }],
     ] as const) {
       const refused = await callTool(reader, name, args);
       expect(refused.isError).toBe(true);
@@ -827,7 +827,7 @@ describe("deals and the watchlist", () => {
   it("keeps each person's watchlist to themselves, and says once what is new", async () => {
     const ada = await tokenOf("ada@example.test", "read personal");
     const ben = await tokenOf("ben@example.test", "read personal");
-    const list = async (token: string) => (await callTool(token, "auctions_get_watchlist", { market })).data as { asOf: string; new: number; qualifying: number; watches: { watchId: string; item: { id: number }; new: boolean }[] };
+    const list = async (token: string) => (await callTool(token, "auctions_get_watchlist", { market })).data as { asOf: string; new: number; qualifying: number; watches: { watchId: string; item: { id: number }; new: boolean; seenKey?: string }[] };
 
     const added = await callTool(ada, "auctions_watch_item", { itemId: BARGAIN, market });
     expect(added.data!.watch).toMatchObject({ item: { id: BARGAIN }, variant: "any", wants: "any deal", qualifies: true, new: true, deal: { measuredAgainst: "usual_price" } });
@@ -837,15 +837,14 @@ describe("deals and the watchlist", () => {
     expect((await list(ben)).watches).toEqual([]);
     const mine = await list(ada);
     expect(mine).toMatchObject({ asOf: newest.toISOString(), new: 1, qualifying: 1, watches: [{ item: { id: BARGAIN } }, { item: { id: PLAIN }, new: false }] });
-    const { watchId } = mine.watches[0]!;
+    const { watchId, seenKey } = mine.watches[0]!;
 
     // Nobody else can mark it, remove it or see it.
-    await callTool(ben, "auctions_mark_watchlist_seen", { asOf: mine.asOf, market });
+    expect((await callTool(ben, "auctions_mark_watchlist_seen", { seenKeys: [seenKey] })).isError).toBe(true);
     expect((await callTool(ben, "auctions_unwatch_item", { watchId })).isError).toBe(true);
     expect((await list(ada)).new).toBe(1);
 
-    expect((await callTool(ada, "auctions_mark_watchlist_seen", { asOf: "2026-12-01T00:00:00Z", market })).text).toMatch(/Newer data/);
-    expect((await callTool(ada, "auctions_mark_watchlist_seen", { asOf: mine.asOf, market })).data).toEqual({ seen: 1 });
+    expect((await callTool(ada, "auctions_mark_watchlist_seen", { seenKeys: [seenKey] })).data).toEqual({ seen: 1 });
     expect(await list(ada)).toMatchObject({ new: 0, qualifying: 1 });
 
     expect((await callTool(ada, "auctions_unwatch_item", { watchId })).data).toEqual({ removed: watchId });

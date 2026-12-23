@@ -79,7 +79,7 @@ async function Deals({ market, view, userId }: { market: MarketSummary; view: Vi
         active={filters}
       />
       <section aria-labelledby="deals" className="space-y-2">
-        <FilterChips view={view} categories={categories} link={link} />
+        <FilterChips view={view} categories={categories} link={link} price="Price each" />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h2 id="deals" className="text-base font-medium" aria-live="polite">
             {result.total === 1 ? "1 deal" : `${formatCount(result.total)} deals`}

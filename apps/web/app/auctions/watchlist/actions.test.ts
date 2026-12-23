@@ -103,6 +103,17 @@ describe("the star and what is new", () => {
     expect(await watches(ada)).toEqual([]);
   });
 
+  it("keeps new what the open page did not show: a target raised in another tab", async () => {
+    await save({ target: "5s" });
+    await save({ item: String(RING), target: "6s" });
+    const page = shownWatches(await listWatches(pg.db, { userId: ada }));
+    await save({ item: String(RING), target: "7s" });
+    expect(await mark(ada)).toEqual([true, 2, 2]);
+    await actions.markOwnWatchesSeen(page);
+    expect(await mark(ada)).toEqual([true, 2, 1]);
+    expect((await listWatches(pg.db, { userId: ada })).filter((w) => w.isNew).map((w) => w.itemId)).toEqual([RING]);
+  });
+
   it("is new until the list was shown", async () => {
     expect(await mark(ada)).toEqual([false, 0, 0]);
     await save({ target: "4s" });
