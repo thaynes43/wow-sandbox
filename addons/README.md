@@ -1,5 +1,11 @@
 # Addons
 
+| Addon | What it does | Command | License |
+| --- | --- | --- | --- |
+| [Revelation Timers](RevelationTimers/README.md) | Tracks Serenity, Revelation and Innervate on a Paladin | `/revelation` | [MIT](RevelationTimers/LICENSE) |
+
+## Folder layout
+
 One folder per addon, laid out as the game expects:
 
 ```
@@ -9,7 +15,7 @@ addons/
     MyAddon.lua
 ```
 
-`pnpm check:addons` checks that each folder has a matching `.toc` with an interface number and a title, and that every file the `.toc` lists exists. CI also checks that all Lua files parse as Lua 5.1.
+`pnpm check:addons` checks that each folder has a matching `.toc` with an interface number and a title, and that every file the `.toc` lists exists. CI also checks that all Lua files parse as Lua 5.1. If an addon includes `tests/smoke.lua`, CI runs it from the repository root with Lua 5.1.
 
 ## Run an addon from this repo on Windows
 
