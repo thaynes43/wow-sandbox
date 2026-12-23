@@ -12,6 +12,8 @@ export const metadata: Metadata = {
   title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
   description: "Tools for World of Warcraft Forever players.",
   robots: { index: false, follow: false },
+  icons: { apple: "/icons/app-180.png" },
+  appleWebApp: { capable: true, title: "WoW tools" },
 };
 
 export const viewport: Viewport = {

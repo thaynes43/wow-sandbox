@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@wow/alerts": "workspace:*",
     "@wow/auctions": "workspace:*",
     "@wow/auth": "workspace:*",
     "@wow/crafting": "workspace:*",
@@ -30,6 +31,7 @@
     "@types/react-dom": "19.3.0",
     "@wow/config": "workspace:*",
     "@wow/fake-oidc": "workspace:*",
+    "@wow/fake-push": "workspace:*",
     "embedded-postgres": "16.16.0-beta.19",
     "postcss": "8.5.34",
     "tailwindcss": "4.3.5"

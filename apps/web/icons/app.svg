@@ -1,0 +1,7 @@
+<!-- The Home Screen icon: our coin with the watchlist's star. The PNGs in public/icons are made from it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0f172a"/>
+  <circle cx="256" cy="256" r="172" fill="#c9a227"/>
+  <circle cx="256" cy="256" r="140" fill="none" stroke="#7a5f0c" stroke-width="14"/>
+  <path d="M256 152l31.500 64.500 71 10.400-51.300 50.200 12.100 70.700-63.300-33.400-63.300 33.400 12.100-70.700-51.300-50.200 71-10.400z" fill="#0f172a" stroke="#0f172a" stroke-width="10" stroke-linejoin="round"/>
+</svg>

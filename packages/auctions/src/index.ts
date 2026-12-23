@@ -28,3 +28,4 @@ export { UPLOAD_MARKETS, findUploadMarket, type UploadMarket } from "./export/ma
 export { DEAL_KINDS, DEAL_RULE, findDeal, gainAfterCut, type Deal, type DealInput, type DealKind } from "./deals/rule.js";
 export { DEAL_SORTS, getItemDeals, listDeals, type DealFilters, type DealResult, type DealRow, type DealSort, type DealSortKey, type StoredDeal } from "./deals/query.js";
 export * from "./watch/watchlist.js";
+export { ALERT_ON_USUAL_PRICE_DEALS, watchlistAlerts } from "./watch/alerts.js";

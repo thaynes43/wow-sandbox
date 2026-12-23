@@ -85,6 +85,26 @@ export function getAuthRuntime(): AuthRuntime | null {
   return runtime;
 }
 
+/**
+ * The runtime for work that no visitor asked for, or null while Authentik does
+ * not answer. Better Auth reads Authentik's addresses once, when the runtime is
+ * made, and without them sign-in fails until the process restarts. A task that
+ * runs right after a start must therefore not be the one to make it while
+ * Authentik is still coming up.
+ */
+export async function getAuthRuntimeOnceReachable(): Promise<AuthRuntime | null> {
+  if (runtime !== undefined) return runtime;
+  const result = readAuthConfig();
+  if (result.ok) {
+    const answers = await fetch(result.config.oidc.discoveryUrl, { signal: AbortSignal.timeout(5000) }).then(
+      (res) => res.ok,
+      () => false,
+    );
+    if (!answers) return null;
+  }
+  return getAuthRuntime();
+}
+
 export function authConfigProblems(): string[] {
   return configProblems;
 }

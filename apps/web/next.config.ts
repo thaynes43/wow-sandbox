@@ -22,7 +22,7 @@ const config: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   // Workspace packages ship TypeScript source.
-  transpilePackages: ["@wow/auctions", "@wow/auth", "@wow/crafting", "@wow/db", "@wow/favor", "@wow/oauth", "@wow/site"],
+  transpilePackages: ["@wow/alerts", "@wow/auctions", "@wow/auth", "@wow/crafting", "@wow/db", "@wow/favor", "@wow/oauth", "@wow/site"],
   serverExternalPackages: ["pg"],
   // Built with webpack (`--webpack`): the workspace packages are NodeNext ESM
   // whose relative imports carry `.js` extensions that resolve to `.ts`

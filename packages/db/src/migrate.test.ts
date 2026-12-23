@@ -32,6 +32,7 @@ describe("migrate", () => {
       "0009_crafting_professions.sql",
       "0010_deals_and_watchlist.sql",
       "0011_game_items.sql",
+      "0012_alerts.sql",
     ]);
     expect(first.loaded).toEqual(["auctions.game_item_categories.tsv", "auctions.game_items.tsv", "auctions.game_suffixes.tsv"]);
     const second = await migrate(pg.url);
@@ -51,6 +52,7 @@ describe("migrate", () => {
       "api_item_totals",
       "api_price_levels",
       "api_snapshots",
+      "api_watch_alerted",
       "api_watch_seen",
       "game_item_categories",
       "game_items",

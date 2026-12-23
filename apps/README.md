@@ -12,7 +12,7 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/` | The site's tools, from `app/sections.ts` |
 | `/auctions` | Every item on the auction house: search, categories, filters, sorting and change since yesterday ([ADR-006](../docs/adr/006-auction-browser.md)). The view is in the URL. `src=scan` shows the latest scan instead |
 | `/auctions/deals` | Listings well below what an item is worth, with the browser's filters ([ADR-010](../docs/adr/010-deals-and-watchlist.md)) |
-| `/auctions/watchlist` | The viewer's own watchlist: what qualifies now, what is new, target prices. `/auctions/watchlist/count` feeds the star in the header |
+| `/auctions/watchlist` | The viewer's own watchlist: what qualifies now, what is new, target prices. `/auctions/watchlist/count` feeds the star in the header. Alerts to phones and desktops are turned on here ([ADR-012](../docs/adr/012-alerts.md)); `alerts.ts` sends them |
 | `/auctions/items/<id>` | An item's latest price per variant, the cheapest listings and what buying many costs, history chart and scans |
 | `/auctions/items/<id>/details` | What an item does, as JSON for the item card ([ADR-005](../docs/adr/005-item-details.md)); signed-in people only |
 | `/auctions/upload` | Send an Auctioneer scan, see and take back your own ([ADR-008](../docs/adr/008-export-uploads-and-records.md)). `/auctions/upload/send` takes the page's file, `/auctions/upload/<token>` an agent's one-time link (`GET` only asks whether it works). A new answer to a request with a file goes through `answerWhenSent` |

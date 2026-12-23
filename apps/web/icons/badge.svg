@@ -1,0 +1,4 @@
+<!-- Android's status bar shows only the shape of this one. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <path d="M48 10l11.700 23.800 26.300 3.800-19 18.500 4.500 26.200L48 69.900 24.500 82.300 29 56.100l-19-18.500 26.300-3.800z" fill="#ffffff" stroke="#ffffff" stroke-width="4" stroke-linejoin="round"/>
+</svg>
