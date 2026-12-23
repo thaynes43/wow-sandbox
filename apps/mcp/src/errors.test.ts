@@ -79,7 +79,6 @@ describe("a failed call", () => {
     ["auctions_get_watchlist", nowhere, unknownMarket],
     ["auctions_price_quantity", { items: [{ item: 2589, quantity: 5 }], ...nowhere }, unknownMarket],
     ["auctions_watch_item", { itemId: 2589, ...nowhere }, unknownMarket, "personal"],
-    ["auctions_mark_watchlist_seen", { asOf: "2026-12-01T00:00:00Z", ...nowhere }, unknownMarket, "personal"],
     ["favor_plan", { favor: 10, ...nowhere }, unknownMarket],
     ["crafting_margins", { profession: "Tailoring", ...nowhere }, unknownMarket],
     ["crafting_price_recipe", { recipeId: 18402, ...nowhere }, unknownMarket],
@@ -101,7 +100,8 @@ describe("a failed call", () => {
     ["auctions_price_quantity", { items: [{ item: 2589, quantity: 5 }], market: "us-hardcore-alliance" }, { reason: "no_data", fields: ["market"], useTool: "auctions_list_markets" }],
     ["auctions_watch_item", { itemId: 2589 }, { reason: "not_allowed" }],
     ["auctions_unwatch_item", { watchId }, { reason: "not_allowed" }],
-    ["auctions_mark_watchlist_seen", { asOf: "2026-12-01T00:00:00Z" }, { reason: "not_allowed" }],
+    ["auctions_mark_watchlist_seen", { seenKeys: ["old"] }, { reason: "not_allowed" }],
+    ["auctions_mark_watchlist_seen", { seenKeys: ["old"] }, { reason: "outdated", fields: ["seenKeys"], useTool: "auctions_get_watchlist" }, "personal"],
     ["crafting_set_my_professions", { professions: [] }, { reason: "not_allowed", useTool: "crafting_recommend" }],
     ["auctions_create_upload_link", { market: "us-normal-alliance" }, { reason: "not_allowed" }],
   ];
@@ -114,7 +114,7 @@ describe("a failed call", () => {
     if (rest.useTool) expect([...tools.keys()]).toContain(rest.useTool);
   });
 
-  it("says when there is nothing to compare with, when the data moved on and when a limit is reached", async () => {
+  it("says when there is nothing to compare with and when a limit is reached", async () => {
     const market = "us-roleplay-horde";
     const at = new Date(Date.now() - 20 * 60 * 1000);
     await writeListings(mcp.pg.db, { at, market: { slug: market, region: "us", ruleset: "roleplay", rulesetId: 3, faction: "horde" }, listings: [[900_301, [100, 110, 120, 130, 140]]] });
@@ -126,8 +126,6 @@ describe("a failed call", () => {
     expect(await why("auctions_browse", { market, sort: "name", minChangePercent: 5 })).toEqual({ reason: "no_data", fields: ["minChangePercent"] });
 
     expect((await mcp.call(personal, "auctions_watch_item", { market, itemId: 900_301 })).isError).toBeUndefined();
-    const seen = { market, asOf: new Date(at.getTime() - 3_600_000).toISOString() };
-    expect(await why("auctions_mark_watchlist_seen", seen)).toEqual({ reason: "outdated", fields: ["asOf"], useTool: "auctions_get_watchlist" });
 
     // Fill the same person's watchlist, then someone's uploads of the day.
     await mcp.pg.db.execute(`INSERT INTO auctions.watches (user_id, market_id, item_id) SELECT user_id, market_id, 910000 + n FROM auctions.watches, generate_series(1, ${WATCH_LIMITS.perPerson - 1}) n`);
@@ -148,12 +146,21 @@ describe("a failed call", () => {
     });
     expect(problemOf(await mcp.call(reader, "auctions_search_items"))).toMatchObject({ reason: "invalid_input", fields: ["query"] });
     const nested = await mcp.call(reader, "crafting_recommend", { mode: "buy_all", professions: [{ profession: "Mining", skill: 900 }] });
-    expect(problemOf(nested)).toMatchObject({ fields: ["professions"], message: expect.stringMatching(/professions\.0\.skill: Too big/) });
+    expect(problemOf(nested)).toMatchObject({ fields: ["professions.skill"], message: expect.stringMatching(/professions\.0\.skill: Too big/) });
 
     const endless = problemOf(await mcp.call(personal, "crafting_set_my_professions", { addRecipes: Array.from({ length: 200 }, () => -1) }));
     expect(endless.fields).toEqual(["addRecipes"]);
     expect(endless.message).toMatch(/And 195 more\.$/);
     expect(endless.message.length).toBeLessThan(600);
+  });
+
+  it("tells an agent that still sends asOf alone what to send, in the tool's own words", async () => {
+    expect(problemOf(await mcp.call(personal, "auctions_mark_watchlist_seen", { asOf: "2026-12-01T00:00:00Z", market: "us-normal-alliance" }))).toEqual({
+      reason: "invalid_input",
+      message:
+        "Invalid arguments for auctions_mark_watchlist_seen. seenKeys: Nothing was marked as seen: this tool needs seenKeys, a time is not enough. Call auctions_get_watchlist, tell the user what is new there, and pass the seenKey of each watch you told them about as seenKeys.",
+      fields: ["seenKeys"],
+    });
   });
 
   it("has a reason too when there is no such tool", async () => {

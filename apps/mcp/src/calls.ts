@@ -1,18 +1,22 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { safeParseAsync } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import { CallToolRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type * as z from "zod";
+import { unknownNames, type Issue } from "./argument-names.js";
 import { mcpLog } from "./log.js";
 import { fail, type Problem } from "./tools/errors.js";
 
 // Gives a reason (ADR-013) to the failures no tool sees: arguments its schema
-// rejects, a tool that does not exist, and a tool that throws. The SDK answers
-// those itself with the bare text of the error, which for a failed query is the
-// query. So this answers tools/call in the SDK's place. It leaves out what no
-// tool here uses: tasks and output schemas.
+// rejects or does not know, a tool that does not exist, and a tool that throws.
+// The SDK skips unknown arguments and answers the others itself with the bare
+// text of the error, which for a failed query is the query. So this answers
+// tools/call in the SDK's place. It leaves out what no tool here uses: tasks
+// and output schemas.
 
 type Run = (...given: unknown[]) => CallToolResult | Promise<CallToolResult>;
 
 const ISSUES_SHOWN = 5;
+const FIELDS_SHOWN = 20;
 
 /** Call it before any tool is registered. */
 export function explainFailures(server: McpServer): void {
@@ -32,21 +36,29 @@ async function call(tool: RegisteredTool | undefined, name: string, given: unkno
   try {
     if (!tool.inputSchema) return await (tool.handler as Run)(extra);
     const input = await safeParseAsync(tool.inputSchema, given ?? {});
-    return input.success ? await (tool.handler as Run)(input.data, extra) : fail(rejected(name, input.error));
+    if (!input.success) return fail(rejected(name, (input.error as { issues: Issue[] }).issues));
+    const unknown = unknownNames(tool.inputSchema as z.ZodType, given ?? {});
+    if (unknown.length > 0) {
+      // Logged, because a client may start to add an argument of its own.
+      mcpLog("tool_refused", { name, reason: "unknown_argument", arguments: unknown.slice(0, ISSUES_SHOWN).map(({ path }) => fieldOf(path)) });
+      return fail(rejected(name, unknown));
+    }
+    return await (tool.handler as Run)(input.data, extra);
   } catch (error) {
     mcpLog("tool_failed", { name, error: error instanceof Error ? error.name : "unknown" });
     return fail({ reason: "server_error", message: "The site could not answer because of a problem of its own. The arguments are fine: try again in a few minutes." });
   }
 }
 
-/** What the schema has against the arguments. */
-function rejected(tool: string, error: unknown): Problem {
-  const { issues } = error as { issues: { path: PropertyKey[]; message: string }[] };
-  const shown = issues.slice(0, ISSUES_SHOWN).map(({ path, message }) => (path.length ? `${path.map(String).join(".")}: ${message}` : message));
+/** An argument by name, and one inside a list as `items.quantity`: positions are only in the message. */
+const fieldOf = (path: PropertyKey[]) => path.filter((p) => typeof p === "string").join(".");
+
+function rejected(tool: string, issues: Issue[]): Problem {
+  const shown = issues.slice(0, ISSUES_SHOWN).map(({ path, message }) => `${path.length > 0 ? `${path.map(String).join(".")}: ` : ""}${message}${/[.?!]$/.test(message) ? "" : "."}`);
   const more = issues.length - shown.length;
   return {
     reason: "invalid_input",
-    message: `Invalid arguments for ${tool}. ${shown.join(". ")}.${more > 0 ? ` And ${more} more.` : ""}`,
-    fields: [...new Set(issues.flatMap(({ path }) => (path.length ? [String(path[0])] : [])))],
+    message: `Invalid arguments for ${tool}. ${shown.join(" ")}${more > 0 ? ` And ${more} more.` : ""}`,
+    fields: [...new Set(issues.map(({ path }) => fieldOf(path)).filter(Boolean))].slice(0, FIELDS_SHOWN),
   };
 }

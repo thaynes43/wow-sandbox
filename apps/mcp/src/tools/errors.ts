@@ -6,7 +6,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 // without matches succeeds with an empty list.
 
 export const ERROR_REASONS = {
-  invalid_input: "Arguments are malformed, out of range, ambiguous or contradict each other. Correct `fields` and call again.",
+  invalid_input: "Arguments are unknown, malformed, out of range, ambiguous or contradict each other. Correct `fields` and call again.",
   not_found: "`fields` names something that is not here. Find a valid value, with `useTool` when it is given.",
   missing_input: "`fields` was neither given nor saved. Ask the user, then call again with it.",
   no_data: "The arguments are fine, but there is no data yet to answer them from. Change `fields`, or try later.",
@@ -24,7 +24,7 @@ export interface Problem {
   reason: ErrorReason;
   /** For people and agents: what is wrong and what to do about it. */
   message: string;
-  /** The tool's own arguments this is about. */
+  /** The arguments this is about. One inside a list is `items.quantity`. */
   fields?: readonly string[];
   /** Another tool of this server that helps. */
   useTool?: string;
