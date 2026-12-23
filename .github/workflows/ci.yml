@@ -75,6 +75,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq lua5.1
           find addons -name '*.lua' -print0 | xargs -0 -n 1 luac5.1 -p
+      - name: Run addon smoke tests
+        run: |
+          for test in addons/*/tests/smoke.lua; do
+            [ -f "$test" ] || continue
+            lua5.1 "$test"
+          done
 
   no-game-data:
     runs-on: ubuntu-latest
