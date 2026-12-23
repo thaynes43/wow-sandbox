@@ -111,9 +111,9 @@ describe("names", () => {
     const shown = [mine, blizzards, games, BELT].map((recipe) => ({ recipe }));
     expect(await nameUnrecorded(pg.db, shown)).toEqual(
       new Map([
-        [mine.makes, { name: "Uploaded Name", quality: 3 }],
-        [blizzards.makes, { name: "Live Name", quality: 4 }],
-        [games.makes, { name: "Game Name", quality: 2 }],
+        [mine.makes, { name: "Uploaded Name", namedBy: "upload", quality: 3 }],
+        [blizzards.makes, { name: "Live Name", namedBy: "blizzard", quality: 4 }],
+        [games.makes, { name: "Game Name", namedBy: "game", quality: 2 }],
       ]),
     );
     expect((await nameUnrecorded(pg.db, [])).size).toBe(0);
