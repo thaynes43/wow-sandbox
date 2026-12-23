@@ -22,6 +22,7 @@ World of Warcraft Forever tools: one site with an MCP server, plus addons. Layou
 - What an item is called, its quality and its category come from `packages/auctions/src/item-facts.ts` (ADR-011). Use its fragments in every query that shows an item; never join the name tables yourself.
 - The item lists in `packages/db/reference` are written by `pnpm --filter @wow/game-data import-items`, never by hand. For a new game build run it first, then `import-recipes`.
 - Every MCP tool and query result is bounded.
+- An MCP tool that cannot answer returns `fail({ reason, message, fields, useTool })` with a reason from `apps/mcp/src/tools/errors.ts` (ADR-013). Nothing found is not a failure. A tool with pages uses `pageArg` and `pageView` from `tools/auction-lists.ts`.
 - What an item usually asks comes from `packages/auctions/src/usual-prices.ts`, and what a deal is from `packages/auctions/src/deals/rule.ts` (ADR-010). Do not work out either a second time elsewhere.
 - What buying a number of units costs is `costOfBuying` over `getLatestPriceLevels` (ADR-014). Never add up the variants of an item.
 - A person's own data (watchlist, professions, uploads) is read and written with the user id of the session or token, never one from a request. An MCP tool that changes a person's own settings needs the `personal` scope; don't add a scope per tool.

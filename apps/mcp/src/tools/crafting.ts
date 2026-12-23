@@ -22,6 +22,7 @@ import {
   type RecipeRow,
 } from "@wow/crafting";
 import { mcpLog } from "../log.js";
+import { UNKNOWN_MARKET } from "./auctions.js";
 import { fail, hoursSince, money, ok, READ_ONLY } from "./shared.js";
 
 // The crafting tool family: recipes from the section's data file, priced with
@@ -168,7 +169,7 @@ export function registerCraftingTools(server: McpServer, db: Database): void {
     },
     async ({ profession: name, skill: at = SKILL_MAX, sort = "margin", onlyThisProfession, limit = CRAFTING_TOOL_LIMITS.marginsDefault, offset = 0, market: slug }) => {
       const found = await findMarket(db, slug ?? DEFAULT_MARKET_SLUG);
-      if (!found) return fail("Unknown market. Call auctions_list_markets for the valid slugs.");
+      if (!found) return fail(UNKNOWN_MARKET);
       const priced = await priceProfession(db, found.id, { profession: name, skill: at, sort, ownOnly: onlyThisProfession });
       const shown = priced.crafts.slice(offset, offset + limit);
       mcpLog("tool", { name: "crafting_margins", results: shown.length });
@@ -198,9 +199,9 @@ export function registerCraftingTools(server: McpServer, db: Database): void {
     },
     async ({ recipeId, crafts = 1, market: slug }) => {
       const recipe = findRecipe(recipeId);
-      if (!recipe) return fail("Unknown recipe. Use crafting_search_recipes.");
+      if (!recipe) return fail({ reason: "not_found", message: "Unknown recipe. Use crafting_search_recipes.", fields: ["recipeId"], useTool: "crafting_search_recipes" });
       const found = await findMarket(db, slug ?? DEFAULT_MARKET_SLUG);
-      if (!found) return fail("Unknown market. Call auctions_list_markets for the valid slugs.");
+      if (!found) return fail(UNKNOWN_MARKET);
       const priced = await priceRecipes(db, found.id, [recipe], { crafts });
       mcpLog("tool", { name: "crafting_price_recipe", results: 1 });
       const [craft] = priced.crafts;

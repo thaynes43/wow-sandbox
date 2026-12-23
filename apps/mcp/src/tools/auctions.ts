@@ -21,6 +21,7 @@ import {
   type MarketSummary,
 } from "@wow/auctions";
 import { mcpLog } from "../log.js";
+import type { Problem } from "./errors.js";
 import { fail, hoursSince, itemRef, money, nameSource, ok, READ_ONLY } from "./shared.js";
 
 // The auction house tool family. Every name starts with `auctions_` so other
@@ -84,7 +85,19 @@ export async function resolveMarket(db: Database, slug: string | undefined): Pro
   return findMarket(db, slug ?? DEFAULT_MARKET_SLUG);
 }
 
-export const UNKNOWN_MARKET = "Unknown market. Call auctions_list_markets for the valid slugs.";
+export const UNKNOWN_MARKET: Problem = {
+  reason: "not_found",
+  message: "Unknown market. Call auctions_list_markets for the valid slugs.",
+  fields: ["market"],
+  useTool: "auctions_list_markets",
+};
+
+export const unknownItem = (itemId: number): Problem => ({
+  reason: "not_found",
+  message: `No item with id ${itemId}. Use auctions_search_items to find one.`,
+  fields: ["itemId"],
+  useTool: "auctions_search_items",
+});
 
 export function registerAuctionTools(server: McpServer, db: Database): void {
   server.registerTool(
@@ -160,7 +173,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
       const found = await resolveMarket(db, market);
       if (!found) return fail(UNKNOWN_MARKET);
       const item = await getItemOverview(db, itemId, found.id);
-      if (!item) return fail(`No item with id ${itemId}. Use auctions_search_items to find one.`);
+      if (!item) return fail(unknownItem(itemId));
       const [details, blizzard, prices, scanItem, usual] = await Promise.all([
         findItemDetails(db, itemId),
         getBlizzardItemPrices(db, { itemId, marketId: found.id }),
@@ -253,14 +266,14 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
       const found = await resolveMarket(db, market);
       if (!found) return fail(UNKNOWN_MARKET);
       const item = await getItemOverview(db, itemId, found.id);
-      if (!item) return fail(`No item with id ${itemId}. Use auctions_search_items to find one.`);
+      if (!item) return fail(unknownItem(itemId));
       // A named suffix id is used as given (the variant list is capped); an
       // omitted one means no suffix, else the first variant.
       const variant =
         suffixId !== undefined && suffixId !== 0
           ? (item.variants.find((v) => v.suffixId === suffixId) ?? { suffixId, suffixName: null })
           : (item.variants.find((v) => v.suffixId === 0) ?? item.variants[0]);
-      if (!variant) return fail(`Item ${itemId} has no variant in this market.`);
+      if (!variant) return fail({ reason: "no_data", message: `Item ${itemId} has no variant in this market.`, fields: ["itemId", "market"] });
       const base = {
         item: itemRef(item),
         variant: { suffixId: variant.suffixId, variant: variantLabel(variant.suffixId, variant.suffixName) },

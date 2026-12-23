@@ -20,10 +20,11 @@ import {
   type Watch,
 } from "@wow/auctions";
 import { mcpLog } from "../log.js";
-import { findCategory, QUALITIES } from "./auction-browse.js";
+import { QUALITIES } from "./auction-browse.js";
+import { findCategory, pageArg, pageView, reversedRange } from "./auction-lists.js";
 import { marketArg, resolveMarket, UNKNOWN_MARKET } from "./auctions.js";
 import { matchesView, NOT_SEEN, NOTHING_SEEN, readSeenKey, seenKeysArg } from "./seen-key.js";
-import { fail, hoursSince, itemRef, money, noPersonalScope, ok, READ_ONLY } from "./shared.js";
+import { fail, hoursSince, itemRef, money, noPersonalScope, NOT_SIGNED_IN, ok, READ_ONLY } from "./shared.js";
 import { caller } from "./uploads.js";
 
 // Deals, and the caller's own watchlist (ADR-010). Whose watchlist it is comes
@@ -111,23 +112,26 @@ export function registerDealTools(server: McpServer, db: Database): void {
           .max(DEAL_TOOL_LIMITS.dealsMax)
           .optional()
           .describe(`Deals per page: at most ${DEAL_TOOL_LIMITS.dealsMax}, default ${DEAL_TOOL_LIMITS.dealsDefault}.`),
-        page: z.number().int().min(1).max(DEAL_TOOL_LIMITS.pageMax).optional().describe("Default 1. The result says how many pages there are."),
+        page: pageArg(DEAL_TOOL_LIMITS.pageMax),
       },
       annotations: READ_ONLY,
     },
     async (args) => {
+      const reversed = reversedRange(["minLevel", args.minLevel, "maxLevel", args.maxLevel]);
+      if (reversed) return fail(reversed);
       const market = await resolveMarket(db, args.market);
       if (!market) return fail(UNKNOWN_MARKET);
       const { categories } = await listAuctionCategories(db, market.id);
       const category = findCategory(categories, args.category, args.subcategory);
       if (category !== null && typeof category === "object" && "error" in category) return fail(category.error);
       const sort: SortName = args.sort ?? "most_gain";
+      const limit = args.limit ?? DEAL_TOOL_LIMITS.dealsDefault;
       const [result, days] = await Promise.all([
         listDeals(db, {
           marketId: market.id,
           sort: SORTS[sort],
           page: args.page,
-          pageSize: args.limit ?? DEAL_TOOL_LIMITS.dealsDefault,
+          pageSize: limit,
           filters: {
             query: args.query,
             kind: DEAL_KINDS.find((kind) => MEASURE[kind] === args.measuredAgainst),
@@ -142,7 +146,9 @@ export function registerDealTools(server: McpServer, db: Database): void {
         }),
         countPriceDays(db, market.id),
       ]);
-      if (!result) return fail(`${market.label} has no Blizzard data yet, so there are no deals to find.`);
+      if (!result) return fail({ reason: "no_data", message: `${market.label} has no Blizzard data yet, so there are no deals to find.`, fields: ["market"], useTool: "auctions_list_markets" });
+      const place = pageView({ asked: args.page, total: result.total, pages: result.pages, limit, dataAt: result.snapshot.dataAt }, { page: DEAL_TOOL_LIMITS.pageMax, limit: DEAL_TOOL_LIMITS.dealsMax });
+      if ("error" in place) return fail(place.error);
       mcpLog("tool", { name: "auctions_find_deals", results: result.rows.length });
       return ok({
         market: market.slug,
@@ -154,9 +160,7 @@ export function registerDealTools(server: McpServer, db: Database): void {
           ? { history: `This market has ${days} of the ${DEAL_RULE.minDays} days of prices that a usual price needs, so nothing is measured against one yet.` }
           : {}),
         sort,
-        matches: result.total,
-        page: result.page,
-        pages: result.pages,
+        ...place,
         ...(result.unknown > 0 ? { leftOut: `${result.unknown} more deals whose category, level or quality is unknown` } : {}),
         deals: result.rows.map((row) => ({
           item: { ...itemRef({ ...row, id: row.itemId }), category: row.category, requiredLevel: row.requiredLevel },
@@ -178,7 +182,7 @@ export function registerDealTools(server: McpServer, db: Database): void {
     },
     async ({ market, onlyQualifying }, extra) => {
       const who = caller(extra.authInfo);
-      if (!who) return fail("Not signed in.");
+      if (!who) return fail(NOT_SIGNED_IN);
       const found = await resolveMarket(db, market);
       if (!found) return fail(UNKNOWN_MARKET);
       const watches = await listWatches(db, { userId: who.userId, marketId: found.id });
@@ -218,9 +222,16 @@ export function registerDealTools(server: McpServer, db: Database): void {
       const found = await resolveMarket(db, market);
       if (!found) return fail(UNKNOWN_MARKET);
       const result = await saveWatch(db, { userId: who.userId, marketId: found.id, itemId, suffixId: suffixId ?? null, target: maxUnitPrice ?? null });
-      if (result.status === "unknown_item") return fail(`Nobody has seen item ${itemId}${suffixId === undefined ? "" : ` with suffix id ${suffixId}`} in ${found.label}. Use auctions_search_items to find one.`);
-      if (result.status === "full") return fail(`The watchlist holds ${WATCH_LIMITS.perPerson} items at most. Remove one first.`);
-      if (result.status !== "saved") return fail("maxUnitPrice is not a price.");
+      if (result.status === "unknown_item") {
+        return fail({
+          reason: "not_found",
+          message: `Nobody has seen item ${itemId}${suffixId === undefined ? "" : ` with suffix id ${suffixId}`} in ${found.label}. Use auctions_search_items to find one.`,
+          fields: suffixId === undefined ? ["itemId"] : ["itemId", "suffixId"],
+          useTool: "auctions_search_items",
+        });
+      }
+      if (result.status === "full") return fail({ reason: "limit_reached", message: `The watchlist holds ${WATCH_LIMITS.perPerson} items at most. Remove one first.`, useTool: "auctions_unwatch_item" });
+      if (result.status !== "saved") return fail({ reason: "invalid_input", message: "maxUnitPrice is not a price.", fields: ["maxUnitPrice"] });
       mcpLog("tool", { name: "auctions_watch_item", results: 1 });
       const watch = (await listWatches(db, { userId: who.userId, marketId: found.id })).find((w) => w.id === result.id);
       return ok({ market: found.slug, watch: watch ? watchView(watch) : { watchId: result.id } });
@@ -240,7 +251,7 @@ export function registerDealTools(server: McpServer, db: Database): void {
       if (!who?.scopes.includes("personal")) return refused("auctions_unwatch_item");
       const removed = await removeWatch(db, { userId: who.userId, id: watchId });
       mcpLog("tool", { name: "auctions_unwatch_item", results: removed ? 1 : 0 });
-      return removed ? ok({ removed: watchId }) : fail("There is no such watch on your watchlist.");
+      return removed ? ok({ removed: watchId }) : fail({ reason: "not_found", message: "There is no such watch on your watchlist.", fields: ["watchId"], useTool: "auctions_get_watchlist" });
     },
   );
 
@@ -259,7 +270,7 @@ export function registerDealTools(server: McpServer, db: Database): void {
       const shown = [...new Set(seenKeys)].map(readSeenKey);
       const seen = await markWatchesSeen(db, { userId: who.userId, shown: shown.filter((w) => w !== null) });
       mcpLog("tool", { name: "auctions_mark_watchlist_seen", results: seen });
-      if (seen === 0) return fail(NOTHING_SEEN);
+      if (seen === 0) return fail({ reason: "outdated", message: NOTHING_SEEN, fields: ["seenKeys"], useTool: "auctions_get_watchlist" });
       // An unreadable key held at least one match.
       const notSeen = shown.reduce((sum, w) => sum + (w?.hits.length ?? 1), 0) - seen;
       return ok({ seen, ...(notSeen > 0 ? { notSeen, why: NOT_SEEN } : {}) });

@@ -7,12 +7,11 @@ import {
   listAuctionCategories,
   RANKING,
   variantLabel,
-  type AuctionCategory,
   type BrowseRow,
   type BrowseSort,
-  type CategoryFilter,
 } from "@wow/auctions";
 import { mcpLog } from "../log.js";
+import { findCategory, pageArg, pageView, reversedRange } from "./auction-lists.js";
 import { marketArg, resolveMarket, UNKNOWN_MARKET } from "./auctions.js";
 import { fail, hoursSince, itemRef, money, ok, READ_ONLY } from "./shared.js";
 
@@ -41,25 +40,6 @@ const NOTE = `Asking prices per unit in copper (1g = 100s = 10000c), not sale pr
 
 const NO_COMPARISON =
   "There is no Blizzard data from about a day earlier to compare with yet, so changes are unknown. Use another sort and no minChangePercent.";
-
-const plain = (text: string) => text.toLowerCase().replace(/[^a-z]+/g, " ").trim().replace(/s\b/g, "");
-
-/** A category by its name or a subcategory's, or a message listing the valid ones. */
-export function findCategory(categories: AuctionCategory[], category?: string, subcategory?: string): CategoryFilter | null | { error: string } {
-  if (category === undefined && subcategory === undefined) return null;
-  if (category !== undefined && plain(category) === "none") return "none";
-  if (categories.length === 0) return { error: "No item categories are known yet. Leave category out, or search by name." };
-  const groups = category === undefined ? categories : categories.filter((c) => plain(c.name) === plain(category));
-  const wanted = subcategory ?? (groups.length === 0 ? category : undefined);
-  if (wanted === undefined) return { classId: groups[0]!.classId, subclassId: null };
-  const hits = (groups.length > 0 ? groups : categories).flatMap((c) =>
-    c.subcategories.filter((s) => plain(s.name) === plain(wanted)).map((s) => ({ classId: c.classId, subclassId: s.subclassId, label: `${c.name}: ${s.name}` })),
-  );
-  if (hits.length === 1) return { classId: hits[0]!.classId, subclassId: hits[0]!.subclassId };
-  if (hits.length > 1) return { error: `"${wanted}" is in more than one category: ${hits.map((h) => h.label).join("; ")}. Give both category and subcategory.` };
-  const list = categories.map((c) => (c.subcategories.length > 1 ? `${c.name} (${c.subcategories.map((s) => s.name).join(", ")})` : c.name)).join("; ");
-  return { error: `No category "${wanted}" is listed. Categories: ${list}; none (items whose category is unknown).` };
-}
 
 function itemView(row: BrowseRow) {
   return {
@@ -115,24 +95,29 @@ export function registerAuctionBrowseTool(server: McpServer, db: Database): void
           .max(BROWSE_TOOL_LIMITS.itemsMax)
           .optional()
           .describe(`Items per page: at most ${BROWSE_TOOL_LIMITS.itemsMax}, default ${BROWSE_TOOL_LIMITS.itemsDefault}.`),
-        page: z.number().int().min(1).max(BROWSE_TOOL_LIMITS.pageMax).optional().describe("Default 1. The result says how many pages there are."),
+        page: pageArg(BROWSE_TOOL_LIMITS.pageMax),
       },
       annotations: READ_ONLY,
     },
     async (args) => {
+      const reversed = reversedRange(["minLevel", args.minLevel, "maxLevel", args.maxLevel], ["minPrice", args.minPrice, "maxPrice", args.maxPrice]);
+      if (reversed) return fail(reversed);
       const market = await resolveMarket(db, args.market);
       if (!market) return fail(UNKNOWN_MARKET);
       const [comparison, { categories }] = await Promise.all([getNewestComparison(db, market.id), listAuctionCategories(db, market.id)]);
       const category = findCategory(categories, args.category, args.subcategory);
       if (category !== null && typeof category === "object" && "error" in category) return fail(category.error);
       const sort: SortName = args.sort ?? (comparison ? "dropped_most" : "most_listed");
-      if (!comparison && market.latestBlizzardAt && (SORTS[sort].by === "change" || args.minChangePercent)) return fail(NO_COMPARISON);
+      if (!comparison && market.latestBlizzardAt && (SORTS[sort].by === "change" || args.minChangePercent)) {
+        return fail({ reason: "no_data", message: NO_COMPARISON, fields: [...(SORTS[sort].by === "change" ? ["sort"] : []), ...(args.minChangePercent ? ["minChangePercent"] : [])] });
+      }
 
+      const limit = args.limit ?? BROWSE_TOOL_LIMITS.itemsDefault;
       const result = await browseAuctions(db, {
         marketId: market.id,
         sort: SORTS[sort],
         page: args.page,
-        pageSize: args.limit ?? BROWSE_TOOL_LIMITS.itemsDefault,
+        pageSize: limit,
         filters: {
           query: args.query,
           category,
@@ -145,7 +130,16 @@ export function registerAuctionBrowseTool(server: McpServer, db: Database): void
           changeMin: args.minChangePercent || null,
         },
       });
-      if (!result) return fail(`${market.label} has no Blizzard data yet. auctions_search_items also covers uploaded scans.`);
+      if (!result) {
+        return fail({
+          reason: "no_data",
+          message: `${market.label} has no Blizzard data yet. auctions_search_items also covers uploaded scans.`,
+          fields: ["market"],
+          useTool: "auctions_search_items",
+        });
+      }
+      const place = pageView({ asked: args.page, total: result.total, pages: result.pages, limit, dataAt: result.snapshot.dataAt }, { page: BROWSE_TOOL_LIMITS.pageMax, limit: BROWSE_TOOL_LIMITS.itemsMax });
+      if ("error" in place) return fail(place.error);
       mcpLog("tool", { name: "auctions_browse", results: result.rows.length });
       return ok({
         market: market.slug,
@@ -155,9 +149,7 @@ export function registerAuctionBrowseTool(server: McpServer, db: Database): void
         comparison: result.comparison ? { dataAt: result.comparison.dataAt.toISOString(), hoursEarlier: result.comparison.hours } : null,
         note: NOTE,
         sort,
-        matches: result.total,
-        page: result.page,
-        pages: result.pages,
+        ...place,
         ...(result.unknown > 0 ? { leftOut: `${result.unknown} more items whose category, level or quality is unknown` } : {}),
         items: result.rows.map(itemView),
       });

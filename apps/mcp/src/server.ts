@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Database } from "@wow/db";
 import { SITE_NAME } from "@wow/site";
+import { explainFailures } from "./calls.js";
 import { registerAuctionBrowseTool } from "./tools/auction-browse.js";
 import { registerAuctionTools } from "./tools/auctions.js";
 import { registerCraftingTools } from "./tools/crafting.js";
@@ -18,10 +19,12 @@ export const INSTRUCTIONS = [
   "Tool names start with their section: auctions_ tools cover auction house prices, what a number of units or a shopping list costs (auctions_price_quantity), deals and the user's watchlist, favor_ tools cover Merchant's Favor: its rewards, the crates that earn it, and what to buy to fill them. crafting_ tools cover trade skills: ways to make gold with the user's professions (start with crafting_recommend), recipes, what they cost to make and what the result sells for.",
   "A market is a region, a ruleset and a faction. Prices are asking prices in copper (1g = 100s = 10000c), not sale prices. Each price names its source: Blizzard's auction API (say \"Source: Blizzard\" when you show it; up to 30 days of history) or uploaded scans (history has gaps when nobody scanned). All-time records come from uploaded scans only.",
   "Results marked sampleData are made up and must not be presented as real prices.",
+  "A failed call says why in error.reason, a fixed list of words, with the arguments it is about (fields) and a tool that helps (useTool). A search that finds nothing is not a failure.",
 ].join(" ");
 
 export function createMcpServer(db: Database): McpServer {
   const server = new McpServer({ name: "wowforever", title: SITE_NAME, version: "0.1.0" }, { instructions: INSTRUCTIONS });
+  explainFailures(server);
   registerAuctionTools(server, db);
   registerAuctionBrowseTool(server, db);
   registerQuoteTool(server, db);
