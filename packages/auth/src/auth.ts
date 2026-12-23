@@ -24,7 +24,46 @@ const ADMISSION_WINDOW_MS = 2 * 60 * 1000;
 
 export const SIGN_IN_SCOPES = ["openid", "profile", "email", "offline_access"];
 
-export function createAuth(config: AuthConfig, db: Database) {
+const authentik = (config: AuthConfig) =>
+  genericOAuth({
+    config: [
+      {
+        providerId: AUTHENTIK_PROVIDER_ID,
+        name: "Authentik",
+        discoveryUrl: config.oidc.discoveryUrl,
+        clientId: config.oidc.clientId,
+        clientSecret: config.oidc.clientSecret,
+        scopes: SIGN_IN_SCOPES,
+        pkce: true,
+        // ID tokens are checked against Authentik's published keys, and the
+        // nonce binds each one to this sign-in.
+        requireIdTokenVerification: true,
+        // Keep name and email in step with Authentik on every sign-in.
+        overrideUserInfo: true,
+        mapProfileToUser: (profile) => {
+          const sub = String(profile.sub ?? "");
+          const email =
+            typeof profile.email === "string" && profile.email.includes("@")
+              ? profile.email
+              : // Authentik allows a user with no address; the site needs a
+                // unique value, and this one can never receive mail.
+                `${sub}@users.invalid`;
+          const name =
+            (typeof profile.name === "string" && profile.name.trim()) ||
+            (typeof profile.preferred_username === "string" && profile.preferred_username) ||
+            undefined;
+          return { email, name, emailVerified: false };
+        },
+      },
+    ],
+  });
+
+/**
+ * With `signIn`, Better Auth reads Authentik's addresses while it starts, and
+ * everything it is asked waits for that. Without, it knows no provider: it reads
+ * and ends sessions at once, whatever Authentik does, and can sign nobody in.
+ */
+export function createAuth(config: AuthConfig, db: Database, { signIn }: { signIn: boolean }) {
   return betterAuth({
     appName: "wowforever",
     secret: config.secret,
@@ -75,40 +114,7 @@ export function createAuth(config: AuthConfig, db: Database) {
       encryptOAuthTokens: true,
       updateAccountOnSignIn: true,
     },
-    plugins: [
-      genericOAuth({
-        config: [
-          {
-            providerId: AUTHENTIK_PROVIDER_ID,
-            name: "Authentik",
-            discoveryUrl: config.oidc.discoveryUrl,
-            clientId: config.oidc.clientId,
-            clientSecret: config.oidc.clientSecret,
-            scopes: SIGN_IN_SCOPES,
-            pkce: true,
-            // ID tokens are checked against Authentik's published keys, and the
-            // nonce binds each one to this sign-in.
-            requireIdTokenVerification: true,
-            // Keep name and email in step with Authentik on every sign-in.
-            overrideUserInfo: true,
-            mapProfileToUser: (profile) => {
-              const sub = String(profile.sub ?? "");
-              const email =
-                typeof profile.email === "string" && profile.email.includes("@")
-                  ? profile.email
-                  : // Authentik allows a user with no address; the site needs a
-                    // unique value, and this one can never receive mail.
-                    `${sub}@users.invalid`;
-              const name =
-                (typeof profile.name === "string" && profile.name.trim()) ||
-                (typeof profile.preferred_username === "string" && profile.preferred_username) ||
-                undefined;
-              return { email, name, emailVerified: false };
-            },
-          },
-        ],
-      }),
-    ],
+    plugins: signIn ? [authentik(config)] : [],
     // OAuth callback refusals land on the sign-in page with ?error=<code>.
     onAPIError: { errorURL: "/signin" },
     session: {

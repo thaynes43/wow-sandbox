@@ -15,6 +15,8 @@ export const oauthClient = pgTable("oauth_client", {
   scope: text("scope"),
   tokenEndpointAuthMethod: text("token_endpoint_auth_method").notNull().default("none"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When an agent last got a token with it; null: never. */
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
 });
 
 export const oauthAuthorization = pgTable("oauth_authorization", {

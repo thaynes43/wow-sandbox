@@ -1,7 +1,9 @@
 import { purgeExpiredApiData } from "@wow/auctions";
 import { createDatabase } from "@wow/db";
+import { pruneSignIns } from "@wow/oauth";
 
-// The `purge` image role: deletes Blizzard API data past its expiry (ADR-001).
+// The `purge` image role: deletes Blizzard API data past its expiry (ADR-001),
+// then what ended sign-ins and unused agent registrations left behind (ADR-002).
 // Run it on a schedule (hourly is plenty; the limit is 30 days).
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -13,6 +15,10 @@ try {
   const result = await purgeExpiredApiData(db);
   console.log(
     `[purge] removed ${result.snapshots} API snapshots, ${result.itemPrices} API item prices, ${result.priceLevels} API price levels and ${result.itemNames} API item names`,
+  );
+  const signIns = await pruneSignIns(db);
+  console.log(
+    `[purge] removed ${signIns.sessions} sessions, ${signIns.authorizations + signIns.codes} consents and codes, ${signIns.accessTokens + signIns.refreshTokens} tokens and ${signIns.clients} agent registrations`,
   );
 } catch (error) {
   console.error("[purge] failed:", error instanceof Error ? error.message : error);

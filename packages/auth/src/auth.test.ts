@@ -39,7 +39,7 @@ function cookieHeader(jar: Map<string, string>): string {
 /** Run the browser's side of the redirect flow. Returns where the site sent it last. */
 async function signIn(personaId: string): Promise<{ location: string; jar: Map<string, string> }> {
   const jar = new Map<string, string>();
-  const start = await runtime.auth.handler(
+  const start = await (await runtime.signInAuth())!.handler(
     new Request(`${BASE}/api/auth/sign-in/social`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: BASE },
@@ -54,7 +54,7 @@ async function signIn(personaId: string): Promise<{ location: string; jar: Map<s
   const idpRes = await fetch(authorize, { redirect: "manual" });
   expect(idpRes.status).toBe(302);
   const callback = idpRes.headers.get("location")!;
-  const done = await runtime.auth.handler(new Request(callback, { headers: { cookie: cookieHeader(jar) } }));
+  const done = await (await runtime.signInAuth())!.handler(new Request(callback, { headers: { cookie: cookieHeader(jar) } }));
   cookiesFrom(done, jar);
   return { location: done.headers.get("location") ?? "", jar };
 }
@@ -148,7 +148,7 @@ describe("sign-in", () => {
   });
 
   it("refuses an ID token posted straight to the sign-in endpoint", async () => {
-    const res = await runtime.auth.handler(
+    const res = await (await runtime.signInAuth())!.handler(
       new Request(`${BASE}/api/auth/sign-in/social`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: BASE },

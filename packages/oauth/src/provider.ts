@@ -505,6 +505,8 @@ async function issueTokenPair(
   },
 ): Promise<TokenResponse> {
   const familyId = input.familyId ?? randomUUID();
+  // The purge removes registrations that nothing uses (prune.ts).
+  await db.update(oauthClient).set({ lastUsedAt: new Date() }).where(eq(oauthClient.clientId, input.clientId));
   const offline = input.scopes.includes("offline_access");
 
   const accessToken = randomToken();

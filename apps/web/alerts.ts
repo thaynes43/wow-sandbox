@@ -1,6 +1,6 @@
 import { errorText, getPushKeys, runAlerts, sendTest, standInRequest, type AlertContent, type AlertRun, type AlertRunResult, type TestResult } from "@wow/alerts";
 import { watchlistAlerts } from "@wow/auctions";
-import { getAuthRuntime, getAuthRuntimeOnceReachable, type AuthRuntime } from "@wow/auth";
+import { getAuthRuntime, type AuthRuntime } from "@wow/auth";
 import { db } from "@wow/db";
 
 // Alerts run in the web process (ADR-012). It is the only one that can ask
@@ -22,13 +22,10 @@ const settings = (runtime: AuthRuntime): Pick<AlertRun, "db" | "secret" | "conta
   log,
 });
 
-/** Everyone with something new to hear gets their message. Null while Authentik does not answer or sign-in is not configured: nobody can be checked then. */
+/** Everyone with something new to hear gets their message. Null while sign-in is not configured: nobody can be checked then. */
 export async function alertRound(): Promise<AlertRunResult | null> {
-  const runtime = await getAuthRuntimeOnceReachable();
-  if (!runtime) {
-    log("waiting", { for: "sign-in" });
-    return null;
-  }
+  const runtime = getAuthRuntime();
+  if (!runtime) return null;
   return runAlerts({ ...settings(runtime), source: watchlistAlerts, checkAccess: (userId, options) => runtime.membership.ensureMembership(userId, options) });
 }
 

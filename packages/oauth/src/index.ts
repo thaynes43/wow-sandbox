@@ -39,4 +39,5 @@ export {
   type ValidatedAuthorization,
   type ConsentView,
 } from "./provider.js";
+export { CLIENT_UNUSED_DAYS, pruneSignIns, type PruneResult } from "./prune.js";
 export { validateAccessToken, type ValidateResult, type TokenErrorCode } from "./validate.js";
