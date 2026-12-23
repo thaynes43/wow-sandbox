@@ -12,7 +12,6 @@ import {
   markWatchesSeen,
   removeWatch,
   saveWatch,
-  shownWatches,
   USUAL_PRICE,
   variantLabel,
   WATCH_LIMITS,
@@ -23,6 +22,7 @@ import {
 import { mcpLog } from "../log.js";
 import { findCategory, QUALITIES } from "./auction-browse.js";
 import { marketArg, resolveMarket, UNKNOWN_MARKET } from "./auctions.js";
+import { matchesView, NOT_SEEN, NOTHING_SEEN, readSeenKey, seenKeysArg } from "./seen-key.js";
 import { fail, hoursSince, itemRef, money, noPersonalScope, ok, READ_ONLY } from "./shared.js";
 import { caller } from "./uploads.js";
 
@@ -49,7 +49,7 @@ const MEASURE = {
   vendor: "vendor_price",
 } as const;
 
-const NOTE = `Asking prices per unit in copper (1g = 100s = 10000c), not sale prices, from Blizzard's auction API (say "Source: Blizzard"). A deal is one item variant's cheapest listings: \`buy\` is how many there are and what all of them cost, \`gain\` is what selling all of them at \`worth\` would leave after the ${AUCTION_CUT_PERCENT}% auction house cut (a vendor takes none). \`measuredAgainst\` says what \`worth\` is. usual_price: the median of each day's lowest price over the last ${USUAL_PRICE.days} days, or less when the item got cheaper; it needs ${DEAL_RULE.minDays} days. other_listings: what the next listings ask, for items without that much history, so it is less sure. vendor_price: what any vendor pays, so the gain is certain. Nobody promises that an item sells.`;
+const NOTE = `Asking prices per unit in copper (1g = 100s = 10000c), not sale prices, from Blizzard's auction API (say "Source: Blizzard"). A deal is one item variant's cheapest listings: \`buy\` is how many there are and what all of them cost, \`gain\` is what selling all of them at \`worth\` would leave after the ${AUCTION_CUT_PERCENT}% auction house cut (a vendor takes none). \`unitPrice\` is the cheapest unit's; \`upToUnitPrice\` is the dearest's, given only where they differ. \`measuredAgainst\` says what \`worth\` is. usual_price: the median of each day's lowest price over the last ${USUAL_PRICE.days} days, or less when the item got cheaper; it needs ${DEAL_RULE.minDays} days. other_listings: what the next listings ask, for items without that much history, so it is less sure. vendor_price: what any vendor pays, so the gain is certain. Nobody promises that an item sells.`;
 
 const CHANGES = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
@@ -78,6 +78,7 @@ function watchView(w: Watch) {
     lowest: w.lowest ? { suffixId: w.lowest.suffixId, ...money(w.lowest.unitPrice) } : null,
     ...(w.atTarget ? { buy: { units: w.atTarget.units, cost: money(w.atTarget.cost) } } : {}),
     ...(w.deal ? { deal: { suffixId: w.deal.suffixId, ...dealView(w.deal) } } : {}),
+    ...matchesView(w),
   };
 }
 
@@ -99,10 +100,10 @@ export function registerDealTools(server: McpServer, db: Database): void {
         quality: z.array(z.enum(QUALITIES)).min(1).max(QUALITIES.length).optional().describe("Item qualities to include."),
         minLevel: level.describe("Required character level, at least."),
         maxLevel: level.describe("Required character level, at most. Items that need none count as 0."),
-        maxPrice: copper.describe("Price per unit in copper, at most."),
+        maxPrice: copper.describe("Price per unit in copper, at most, for every unit of a deal. A deal with a dearer unit is left out, not cut down."),
         maxCost: copper.describe("What buying all of a deal costs in copper, at most: the player's budget."),
         minGain: copper.describe("Gain of the whole deal in copper, at least. 5 gold is 50000."),
-        sort: z.enum(Object.keys(SORTS) as [SortName, ...SortName[]]).optional().describe('Default "most_gain".'),
+        sort: z.enum(Object.keys(SORTS) as [SortName, ...SortName[]]).optional().describe('Default "most_gain". The price orders go by unitPrice.'),
         limit: z
           .number()
           .int()
@@ -171,7 +172,7 @@ export function registerDealTools(server: McpServer, db: Database): void {
     "auctions_get_watchlist",
     {
       title: "See your watchlist",
-      description: `The signed-in user's own watchlist, at most ${WATCH_LIMITS.perPerson} items: what each watch wants, the lowest price now, and whether it qualifies. What is new since the user last looked comes first, then what else qualifies. new: true means neither the site nor an agent has shown it to the user yet. After telling the user about new ones, call auctions_mark_watchlist_seen with asOf, so nobody tells them twice. ${NOTE}`,
+      description: `The signed-in user's own watchlist, at most ${WATCH_LIMITS.perPerson} items: what each watch wants, the lowest price now, and whether it qualifies. What is new since the user last looked comes first, then what else qualifies. new: true means neither the site nor an agent has shown it to the user yet. After telling the user about some, call auctions_mark_watchlist_seen with the seenKey of each, so nobody tells them twice. Where several variants of an item qualify, matches names them, new ones first, at most ${WATCH_LIMITS.named}; moreMatches counts the rest, which stay new. ${NOTE}`,
       inputSchema: { market: marketArg, onlyQualifying: z.boolean().optional().describe("Leave out watches that nothing qualifies for right now.") },
       annotations: READ_ONLY,
     },
@@ -248,25 +249,20 @@ export function registerDealTools(server: McpServer, db: Database): void {
     {
       title: "Mark the watchlist as seen",
       description:
-        "Records that the user has been told what qualifies on their watchlist, so neither the site nor an agent calls the same listings new again. Call it after telling them. Needs permission to change the user's own data.",
-      inputSchema: {
-        asOf: z.iso.datetime().describe("asOf from the auctions_get_watchlist answer the user was told about."),
-        market: marketArg,
-      },
+        "Records which matches on their watchlist the user has been told about, so neither the site nor an agent calls the same listings new again. Call it after telling them, with the seenKey that auctions_get_watchlist or auctions_watch_item gave for each. It covers what those answers named and nothing that came later; a key works for a day. Needs permission to change the user's own data.",
+      inputSchema: { seenKeys: seenKeysArg },
       annotations: CHANGES,
     },
-    async ({ asOf, market }, extra) => {
+    async ({ seenKeys }, extra) => {
       const who = caller(extra.authInfo);
       if (!who?.scopes.includes("personal")) return refused("auctions_mark_watchlist_seen");
-      const found = await resolveMarket(db, market);
-      if (!found) return fail(UNKNOWN_MARKET);
-      const watches = await listWatches(db, { userId: who.userId, marketId: found.id });
-      const at = watches.find((w) => w.dataAt)?.dataAt;
-      // Newer data may hold something the user has not been told.
-      if (at && at.getTime() !== new Date(asOf).getTime()) return fail("Newer data has arrived since. Call auctions_get_watchlist again.");
-      await markWatchesSeen(db, { userId: who.userId, shown: shownWatches(watches) });
-      mcpLog("tool", { name: "auctions_mark_watchlist_seen", results: watches.length });
-      return ok({ seen: watches.filter((w) => w.isNew).length });
+      const shown = [...new Set(seenKeys)].map(readSeenKey);
+      const seen = await markWatchesSeen(db, { userId: who.userId, shown: shown.filter((w) => w !== null) });
+      mcpLog("tool", { name: "auctions_mark_watchlist_seen", results: seen });
+      if (seen === 0) return fail(NOTHING_SEEN);
+      // An unreadable key held at least one match.
+      const notSeen = shown.reduce((sum, w) => sum + (w?.hits.length ?? 1), 0) - seen;
+      return ok({ seen, ...(notSeen > 0 ? { notSeen, why: NOT_SEEN } : {}) });
     },
   );
 }
