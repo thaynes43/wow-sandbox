@@ -20,7 +20,9 @@ import {
 import { siteUrl } from "@wow/site";
 import type { McpUser } from "../auth.js";
 import { mcpLog } from "../log.js";
-import { fail, itemRef, money, ok, READ_ONLY } from "./shared.js";
+import { unknownItem, UNKNOWN_MARKET } from "./auctions.js";
+import type { Problem } from "./errors.js";
+import { fail, itemRef, money, NOT_SIGNED_IN, ok, READ_ONLY } from "./shared.js";
 
 // Uploading an Auctioneer export, and the all-time records uploads build
 // (ADR-008). An export is far too big for a tool call, so the upload tool hands
@@ -30,8 +32,10 @@ import { fail, itemRef, money, ok, READ_ONLY } from "./shared.js";
 export const UPLOAD_TOOL_LIMITS = { listMax: 20, listDefault: 5 } as const;
 
 /** What a connection without the `upload` scope is told. */
-export const NO_UPLOAD_SCOPE =
-  "This connection may only read. To upload, disconnect this site in your agent, connect it again and allow uploads on the consent screen.";
+export const NO_UPLOAD_SCOPE: Problem = {
+  reason: "not_allowed",
+  message: "This connection may only read. To upload, disconnect this site in your agent, connect it again and allow uploads on the consent screen.",
+};
 
 const LINK_WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 
@@ -107,7 +111,9 @@ export function registerUploadTools(server: McpServer, db: Database): void {
           next: "The response to the upload says what happened. auctions_get_upload says it again later.",
         });
       } catch (error) {
-        if (error instanceof UploadNotStarted) return fail(error.message);
+        if (error instanceof UploadNotStarted) {
+          return fail(error.code === "unknown_market" ? { reason: "not_found", message: error.message, fields: ["market"] } : { reason: "limit_reached", message: error.message });
+        }
         throw error;
       }
     },
@@ -132,11 +138,11 @@ export function registerUploadTools(server: McpServer, db: Database): void {
     },
     async ({ uploadId, limit }, extra) => {
       const who = caller(extra.authInfo);
-      if (!who) return fail("Not signed in.");
+      if (!who) return fail(NOT_SIGNED_IN);
       const uploads = uploadId
         ? [await getUpload(db, { userId: who.userId, id: uploadId })]
         : await listUploads(db, who.userId, limit ?? UPLOAD_TOOL_LIMITS.listDefault);
-      if (uploadId && !uploads[0]) return fail("You have no upload with that id.");
+      if (uploadId && !uploads[0]) return fail({ reason: "not_found", message: "You have no upload with that id. Leave uploadId out for your newest ones.", fields: ["uploadId"], useTool: "auctions_get_upload" });
       mcpLog("tool", { name: "auctions_get_upload", results: uploads.length });
       return ok({ uploads: uploads.map((u) => uploadView(u!)) });
     },
@@ -161,9 +167,9 @@ export function registerUploadTools(server: McpServer, db: Database): void {
     },
     async ({ itemId, suffixId, market }) => {
       const found = await findMarket(db, market ?? DEFAULT_MARKET_SLUG);
-      if (!found) return fail("Unknown market. Call auctions_list_markets for the valid slugs.");
+      if (!found) return fail(UNKNOWN_MARKET);
       const item = await getItemOverview(db, itemId, found.id);
-      if (!item) return fail(`No item with id ${itemId}. Use auctions_search_items to find one.`);
+      if (!item) return fail(unknownItem(itemId));
       const variant =
         suffixId !== undefined
           ? (item.variants.find((v) => v.suffixId === suffixId) ?? { suffixId, suffixName: null })

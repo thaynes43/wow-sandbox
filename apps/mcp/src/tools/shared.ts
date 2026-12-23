@@ -1,6 +1,9 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { formatMoney, type NamedBy } from "@wow/auctions";
 import { siteUrl } from "@wow/site";
+import type { Problem } from "./errors.js";
+
+export { fail } from "./errors.js";
 
 // Small helpers every tool family uses.
 
@@ -11,12 +14,12 @@ export function ok(body: unknown): CallToolResult {
 }
 
 /** What a connection without the `personal` scope is told when a tool would change the person's own data. */
-export const noPersonalScope = (page: string): string =>
-  `This connection may not change your watchlist or professions. Do it at ${siteUrl()}${page}, or disconnect this site in your agent, connect it again and allow it on the consent screen.`;
+export const noPersonalScope = (page: string): Problem => ({
+  reason: "not_allowed",
+  message: `This connection may not change your watchlist or professions. Do it at ${siteUrl()}${page}, or disconnect this site in your agent, connect it again and allow it on the consent screen.`,
+});
 
-export function fail(message: string): CallToolResult {
-  return { isError: true, content: [{ type: "text", text: message }] };
-}
+export const NOT_SIGNED_IN: Problem = { reason: "not_allowed", message: "Not signed in." };
 
 const NAME_SOURCES: Record<NamedBy, string> = {
   upload: "uploaded scans",

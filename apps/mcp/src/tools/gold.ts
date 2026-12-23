@@ -27,8 +27,9 @@ import {
 } from "@wow/crafting";
 import { siteUrl } from "@wow/site";
 import { mcpLog } from "../log.js";
+import { UNKNOWN_MARKET } from "./auctions.js";
 import { aboutPrices, itemView, market, materialView, profession, skill } from "./crafting.js";
-import { fail, money, noPersonalScope, ok, READ_ONLY } from "./shared.js";
+import { fail, money, noPersonalScope, NOT_SIGNED_IN, ok, READ_ONLY } from "./shared.js";
 import { caller } from "./uploads.js";
 
 // Ways to make gold with someone's trade skills (ADR-009): the same ranking as
@@ -109,7 +110,7 @@ export function registerGoldTools(server: McpServer, db: Database): void {
     },
     async (_args, extra) => {
       const who = caller(extra.authInfo);
-      if (!who) return fail("Not signed in.");
+      if (!who) return fail(NOT_SIGNED_IN);
       const own = await getOwnCrafts(db, who.userId);
       mcpLog("tool", { name: "crafting_get_my_professions", results: own.professions.length });
       return ok({ ...crafterView(own), ...(own.professions.length === 0 ? { hint: "None saved yet. Ask the user for their professions and skill." } : {}) });
@@ -133,16 +134,18 @@ export function registerGoldTools(server: McpServer, db: Database): void {
       const who = caller(extra.authInfo);
       if (!who?.scopes.includes("personal")) {
         mcpLog("tool_refused", { name: "crafting_set_my_professions", reason: "insufficient_scope" });
-        return fail(`${noPersonalScope("/crafting")} Or pass professions to crafting_recommend.`);
+        const refused = noPersonalScope("/crafting");
+        return fail({ ...refused, message: `${refused.message} Or pass professions to crafting_recommend.`, useTool: "crafting_recommend" });
       }
       const problem = professions ? professionsProblem(professions) : null;
-      if (problem) return fail(problem);
+      if (problem) return fail({ reason: "invalid_input", message: problem, fields: ["professions"] });
       try {
         await setKnownRecipes(db, who.userId, addRecipes, true);
         await setKnownRecipes(db, who.userId, removeRecipes, false);
         if (professions) await setOwnProfessions(db, who.userId, professions);
       } catch (error) {
-        if (error instanceof ProfessionsRefused) return fail(`${error.message} Nothing was saved.`);
+        // The professions were checked above, so this is about a recipe.
+        if (error instanceof ProfessionsRefused) return fail({ reason: "not_found", message: `${error.message} Nothing was saved.`, fields: ["addRecipes"], useTool: "crafting_search_recipes" });
         throw error;
       }
       const own = await getOwnCrafts(db, who.userId);
@@ -175,13 +178,19 @@ export function registerGoldTools(server: McpServer, db: Database): void {
     },
     async ({ mode, crafts = 5, professions, knownRecipes = [], gather, limit = GOLD_TOOL_LIMITS.picksDefault, market: slug }, extra) => {
       const problem = professions ? professionsProblem(professions) : null;
-      if (problem) return fail(problem);
+      if (problem) return fail({ reason: "invalid_input", message: problem, fields: ["professions"] });
       const found = await findMarket(db, slug ?? DEFAULT_MARKET_SLUG);
-      if (!found) return fail("Unknown market. Call auctions_list_markets for the valid slugs.");
+      if (!found) return fail(UNKNOWN_MARKET);
       const who = caller(extra.authInfo);
       const saved = professions || !who ? null : await getOwnCrafts(db, who.userId);
       const crafter: Crafter = saved ? { professions: saved.professions, recipes: [...saved.recipes, ...knownRecipes] } : { professions: professions ?? [], recipes: knownRecipes };
-      if (crafter.professions.length === 0) return fail(`No professions saved. Ask the user for their professions and skill and pass them as professions, or have them save them at ${siteUrl()}/crafting.`);
+      if (crafter.professions.length === 0) {
+        return fail({
+          reason: "missing_input",
+          message: `No professions saved. Ask the user for their professions and skill and pass them as professions, or have them save them at ${siteUrl()}/crafting.`,
+          fields: ["professions"],
+        });
+      }
 
       const now = await recommendNow(db, found.id, crafter, { crafts, gather });
       const { ready, toLearn, sellAsIs, tooFewListed } = now.modes[mode];

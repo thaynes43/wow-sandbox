@@ -23,6 +23,7 @@ import {
   type SourceId,
 } from "@wow/favor";
 import { mcpLog } from "../log.js";
+import { UNKNOWN_MARKET } from "./auctions.js";
 import { fail, hoursSince, money, ok, READ_ONLY } from "./shared.js";
 
 // The Merchant's Favor tool family. The facts are the section's checked data
@@ -251,11 +252,15 @@ export function registerFavorTools(server: McpServer, db: Database): void {
     },
     async ({ rewards = [], favor, held, firstCrates, level, owned = [], market }) => {
       const found = await findMarket(db, market ?? DEFAULT_MARKET_SLUG);
-      if (!found) return fail("Unknown market. Call auctions_list_markets for the valid slugs.");
+      if (!found) return fail(UNKNOWN_MARKET);
       const unknown = rewards.filter((r) => !findReward(r.itemId)).map((r) => r.itemId);
-      if (unknown.length > 0) return fail(`Not a Merchant's Favor reward: ${unknown.slice(0, 10).join(", ")}. Use favor_list_rewards.`);
+      if (unknown.length > 0) {
+        return fail({ reason: "not_found", message: `Not a Merchant's Favor reward: ${unknown.slice(0, 10).join(", ")}. Use favor_list_rewards.`, fields: ["rewards"], useTool: "favor_list_rewards" });
+      }
       const notUsed = owned.filter((o) => !findSupplyItem(o.itemId)).map((o) => o.itemId);
-      if (notUsed.length > 0) return fail(`Not a crate or a crate material: ${notUsed.slice(0, 10).join(", ")}. Use favor_list_crates.`);
+      if (notUsed.length > 0) {
+        return fail({ reason: "not_found", message: `Not a crate or a crate material: ${notUsed.slice(0, 10).join(", ")}. Use favor_list_crates.`, fields: ["owned"], useTool: "favor_list_crates" });
+      }
 
       const result = await planForMarket(db, found.id, {
         faction: found.faction,

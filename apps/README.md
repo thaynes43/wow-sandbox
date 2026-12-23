@@ -32,7 +32,7 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | Tool | Returns |
 | --- | --- |
 | `auctions_list_markets` | Markets (region, ruleset, faction) and each one's latest scan |
-| `auctions_browse` | The auction house filtered and sorted like the page, at most 50 items a call |
+| `auctions_browse` | The auction house filtered and sorted like the page, at most 50 items a call. `nextPage` is null on the last page |
 | `auctions_find_deals` | Deals with what they cost, what they would gain and what that rests on, at most 50 a call |
 | `auctions_get_watchlist` | The caller's own watchlist: what qualifies and what is new, at most 200 |
 | `auctions_watch_item`, `auctions_unwatch_item`, `auctions_mark_watchlist_seen` | Change the caller's own watchlist. Need the `personal` scope |
@@ -55,6 +55,8 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | `crafting_price_recipe` | One recipe down to where each material comes from |
 
 All prices are asking prices in copper, not sales. Results built on seed data say `sampleData: true`.
+
+A failed call says why in a fixed word, with the arguments it is about and a tool that helps ([ADR-013](../docs/adr/013-tool-failures-and-pages.md)). The words are in [`errors.ts`](mcp/src/tools/errors.ts).
 
 ## `jobs`
 
