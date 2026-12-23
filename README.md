@@ -34,4 +34,4 @@ pnpm check:addons   # every addon can load
 2. Run `pnpm check:addons`.
 3. Open a pull request.
 
-Auction exports and SavedVariables can contain character names. This repo is public, so never commit them.
+Auction exports and SavedVariables can contain character names. This repo is public, so never commit them. CI refuses them, and archives, by content as well as by name (`tools/no-game-data.js`).

@@ -76,4 +76,9 @@ After a full scan, every search the player makes removes listings whose time ran
 ## Open
 
 - Q-01: confirm with a real 4.0.17 export: the format version, the server key it writes now, how often a full scan is flagged incomplete, and the file size.
+  - Answered 2026-12-23 from one real Alliance scan of 2026-12-22 (OP1446). The file does not record the addon's own version.
+  - The format version is 1.4 and the server key is `_Alliance`, so the file proves the faction only.
+  - None of the three full scans in its statistics is flagged incomplete. That is one file, not a rate.
+  - 300,665 listings make 58 MB of Lua, 8 MB gzipped. The importer read all of them with none skipped and stored the scan as complete, in about 2 s in a dev pod.
+  - Every item in it has a name in the game's item list. The upload itself could name all but one, whose name starts with a quotation mark.
 - Q-02: thinning old scans if many people upload many times a day.

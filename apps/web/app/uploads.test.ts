@@ -205,7 +205,8 @@ describe("a link's own answer to GET", () => {
   });
 });
 
-describe("large files through a proxy that loses early answers", () => {
+// Hundreds of MB go through here; the limit is against a hang, not a slow machine.
+describe("large files through a proxy that loses early answers", { timeout: 180_000 }, () => {
   const SIZE = 60_000_000;
   let server: Running;
   let proxy: Running;
@@ -237,7 +238,7 @@ describe("large files through a proxy that loses early answers", () => {
   const refused = (path: string, options?: { method?: string; headers?: Record<string, string> }) => bothWays(path, () => zeros(SIZE), SIZE, options);
 
   it("would lose an answer given too soon", async () => {
-    expect(await send(`${proxy.url}/early`, { body: zeros(SIZE) })).toMatchObject({ status: 502, text: "error code: 502" });
+    expect(await send(`${proxy.url}/early`, { body: zeros(SIZE) })).toEqual({ status: 502, text: "error code: 502", sent: SIZE });
   });
 
   it("tell a stranger with a wrong link", async () => {
@@ -302,7 +303,7 @@ describe("large files through a proxy that loses early answers", () => {
         expect(JSON.parse(reply.text)).toMatchObject({ status: "refused", reason });
       }
     }
-  }, 60_000);
+  });
 
   it("are stored and answered, with a known length and chunked, plain and compressed", async () => {
     const { userId } = await signIn();
@@ -321,5 +322,5 @@ describe("large files through a proxy that loses early answers", () => {
       expect(JSON.parse(reply.text)).toMatchObject({ status: "stored", listings: 60_000, complete: true });
     }
     expect(await scans()).toBe(4);
-  }, 60_000);
+  });
 });
