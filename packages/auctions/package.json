@@ -16,11 +16,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@wow/alerts": "workspace:*",
     "@wow/db": "workspace:*",
     "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
     "@wow/config": "workspace:*",
+    "@wow/fake-push": "workspace:*",
     "embedded-postgres": "16.16.0-beta.19"
   }
 }

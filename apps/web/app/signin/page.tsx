@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { SITE_NAME } from "@wow/site";
+import { ForgetDevice } from "../_components/forget-device";
 import { currentViewer } from "@/lib/session";
 import { safeNext } from "@/lib/safe-next";
 
@@ -44,6 +45,7 @@ export default async function SignInPage({
       <div className="rounded-lg border border-line bg-surface p-6">
         <h1 className="text-xl font-semibold tracking-tight">{SITE_NAME}</h1>
         <p className="mt-1 text-sm text-fg-2">Use your haynesnetwork login. Plex works too.</p>
+        {one("signed_out") && result.status !== "signed_in" ? <ForgetDevice /> : null}
         {one("signed_out") && !message ? (
           <p className="mt-4 text-sm text-fg-2" role="status">
             Signed out.

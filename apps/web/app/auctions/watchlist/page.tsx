@@ -13,6 +13,7 @@ import { tip, TipButton } from "../_components/item-tip";
 import { Money } from "../_components/money";
 import { WatchForm } from "../_components/watch-form";
 import { param, resolveMarket } from "../_lib/market";
+import { Alerts } from "./_components/alerts";
 import { MarkSeen } from "./_components/mark-seen";
 
 export const dynamic = "force-dynamic";
@@ -80,6 +81,7 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Pr
           <MarkSeen shown={shownWatches(watches)} />
         </>
       )}
+      <Alerts userId={viewer.userId} watching={watches.length > 0} />
     </div>
   );
 }

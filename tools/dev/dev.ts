@@ -4,6 +4,7 @@ import { DEFAULT_MARKET_SLUG, seedSampleData } from "@wow/auctions";
 import { madeUpItems, writeMadeUpDetails, writeMadeUpMarket } from "@wow/auctions/testing/market";
 import { startTestPostgres } from "@wow/db/testing";
 import { defaultPersonas, startFakeOidc } from "@wow/fake-oidc";
+import { startFakePush } from "@wow/fake-push";
 import { writeMadeUpCraftingPrices } from "./crafting-prices.js";
 import { storeMadeUpDetails } from "./item-details.js";
 
@@ -46,9 +47,15 @@ const idp = await startFakeOidc({
 });
 console.log(`[dev] fake Authentik at ${idp.issuer}`);
 
+// Takes the site's alerts in place of Google's or Apple's push service.
+// GET /subscribe stands in for the browser's own subscription.
+const push = await startFakePush({ onMessage: ({ body }) => console.log("[dev] alert:", JSON.stringify(body)) });
+console.log(`[dev] fake push service at ${push.origin}`);
+
 const env = {
   ...process.env,
   NODE_ENV: "development",
+  DEV_PUSH_SERVICE: push.origin,
   SITE_URL,
   DATABASE_URL: pg.url,
   AUTH_SECRET: randomBytes(32).toString("hex"),
@@ -69,6 +76,7 @@ async function stop(): Promise<void> {
   stopping = true;
   for (const child of children) child.kill("SIGTERM");
   await idp.stop();
+  await push.stop();
   await pg.stop();
   process.exit(0);
 }

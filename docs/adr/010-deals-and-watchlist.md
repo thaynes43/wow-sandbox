@@ -66,7 +66,7 @@ How many there are, what all of them cost, what they would leave if sold at thei
 
 - The header shows a star with how many watched items qualify now, filled while some are new to the person. It asks again when they move on, return to the tab, and every ten minutes. The watchlist shows those first. The star is declared by the section in `app/sections.ts` and gets its count from the section's own route, so the site-wide layout knows nothing about auctions.
 - The feed stores no auction ids, so "the same listing" follows from what is certain: an auction keeps its price and lasts two days at most. After someone has been shown a price, that price or a higher one stays quiet for two days of Blizzard's time. A cheaper one is new, and so is anything later.
-- The cost: another seller's listing at the same or a higher price within those two days counts but is not called new.
+- The cost: another seller's listing at the same or a higher price within those two days counts but is not called new. *Since ADR-012 only while the first one is still there.*
 - What was shown is remembered in `auctions.api_watch_seen`. It holds Blizzard's prices, so it expires like them.
 - Opening the page marks it as seen, once the list is on screen. An agent says so with `auctions_mark_watchlist_seen` after telling its user.
 
@@ -98,7 +98,9 @@ How many there are, what all of them cost, what they would leave if sold at thei
 
 In a dev pod, made-up data of real size (27,900 variants, 50 snapshots, 1.4 million price rows): finding the deals takes about 0.25 s per feed run and adds under 10 MiB to the process, the query behind a page of deals 4 to 7 ms, the auction browser's 20 to 22 ms, the header's count 1 to 2 ms and the watchlist 5 to 6 ms with 200 watches, the usual prices of 500 items 25 ms.
 
-## Not built: messages to a phone
+## Messages to a phone
+
+*Built on 2026-12-23: [ADR-012](012-alerts.md). What follows was the plan.*
 
 Web Push needs no account and no paid service, and nothing in the cluster blocks the site from reaching the push services. It needs:
 

@@ -24,7 +24,7 @@ Both long-running roles share one public origin. Route `PathPrefix(/mcp)` to the
 | --- | --- | --- | --- |
 | `DATABASE_URL` | all | yes | `postgres://<user>:<password>@<host>:5432/<db>` (Postgres 16) |
 | `SITE_URL` | web, mcp | no | `https://wowforever.haynesnetwork.com`; an origin, no path, https in production |
-| `AUTH_SECRET` | web | yes | at least 32 random characters. Signs sessions and encrypts the stored Authentik refresh tokens; changing it signs everyone out |
+| `AUTH_SECRET` | web | yes | at least 32 random characters. Signs sessions and encrypts the stored Authentik refresh tokens; and the key that signs alerts; changing it signs everyone out and turns alerts off on every device |
 | `AUTH_ALLOWED_GROUP` | web | no | the value the `groups` claim must contain: `wowforever`, which the provider's scope mapping adds for everyone. It is not an Authentik group. No default: unset means nobody gets in |
 | `OIDC_ISSUER` | web | no | `https://authentik.haynesnetwork.com/application/o/wowforever/` |
 | `OIDC_CLIENT_ID` | web | no | `wowforever` |
@@ -67,6 +67,12 @@ Agents that were connected before the `upload` or the `personal` scope existed k
 To remove everything one person uploaded: `workingDir: /app/auctions`, command `["/sbin/tini","--","node","--import","tsx","src/scripts/remove-uploads.ts","--email","<address>"]`. It only reports what would go until `--yes` is added.
 
 Logs are `[uploads]` lines with ids, counts and reasons. They never carry a link, a name or anything read from a file.
+
+## Alerts
+
+The `web` role sends alerts to phones and desktops ([ADR-012](adr/012-alerts.md)). There is nothing to configure: it makes its own key pair in the database. It needs outbound https to the push services: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` and `*.notify.windows.com`.
+
+Two `web` processes can run side by side during a release; each message still goes out once. Logs are `[alerts]` lines with ids, counts and the service's host and answer, never an item, a name or an address. `waiting` means that Authentik does not answer yet.
 
 ## The Blizzard feed
 

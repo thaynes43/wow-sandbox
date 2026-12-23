@@ -29,6 +29,7 @@ WORKDIR /app
 # web: the standalone server (traced node_modules included) and static assets.
 COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=build /app/apps/web/public ./apps/web/public
 # migrate: @wow/db with its SQL migrations.
 COPY --from=build /out/migrate ./migrate
 # seed, purge and feed: @wow/jobs, at the path the deployment's jobs already use.

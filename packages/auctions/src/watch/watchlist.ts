@@ -3,6 +3,7 @@ import type { Database } from "@wow/db";
 import { ITEM_FACTS, toItemFacts, type ItemFacts } from "../browse/query.js";
 import { getItemOverview } from "../blizzard-queries.js";
 import { DEAL_COLUMNS, toStoredDeal, type StoredDeal } from "../deals/query.js";
+import type { DealKind } from "../deals/rule.js";
 import { itemFact, joinItemFacts, suffixName } from "../item-facts.js";
 import { SNAPSHOT_DATA_AT } from "../queries.js";
 
@@ -22,7 +23,7 @@ import { SNAPSHOT_DATA_AT } from "../queries.js";
 export const WATCH_LIMITS = { perPerson: 200, target: 99_999_999_999 } as const;
 
 /** How long an auction can last (ADR-008). */
-const AUCTION_LASTS = sql.raw("interval '48 hours'");
+export const AUCTION_LASTS = sql.raw("interval '48 hours'");
 const WATCH_LOCK = 7321;
 const MAX_INT = 2_147_483_647;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -73,14 +74,18 @@ const num = (v: unknown): number => Number(v);
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 const isInt = (v: unknown, min: number): v is number => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= MAX_INT;
 
-/** The user's watches, their markets' newest data, and what qualifies in it. */
-const qualifying = (userId: string, marketId?: number): SQL => sql`
+/**
+ * The watches that `whose` picks, their markets' newest data, and what
+ * qualifies in it: `mine`, `heads` and `found`. A watch without a target
+ * takes every kind of deal unless `kinds` names some.
+ */
+export const foundForWatches = (whose: SQL, kinds?: readonly DealKind[]): SQL => sql`
     mine AS MATERIALIZED (
-      SELECT * FROM auctions.watches WHERE user_id = ${userId}${marketId === undefined ? sql`` : sql` AND market_id = ${marketId}`}
+      SELECT * FROM auctions.watches WHERE ${whose}
     ), heads AS MATERIALIZED (
       SELECT h.* FROM (SELECT DISTINCT market_id FROM mine) m
        CROSS JOIN LATERAL (
-         SELECT b.id, b.market_id, ${SNAPSHOT_DATA_AT} AS data_at FROM auctions.live_api_snapshots b
+         SELECT b.id, b.market_id, b.fetched_at, b.expires_at, ${SNAPSHOT_DATA_AT} AS data_at FROM auctions.live_api_snapshots b
           WHERE b.market_id = m.market_id ORDER BY b.fetched_at DESC, b.id DESC LIMIT 1
        ) h
     ), found AS (
@@ -94,8 +99,12 @@ const qualifying = (userId: string, marketId?: number): SQL => sql`
         FROM mine w JOIN heads h USING (market_id)
         JOIN auctions.live_api_deals d
           ON d.snapshot_id = h.id AND d.item_id = w.item_id AND (w.suffix_id IS NULL OR d.suffix_id = w.suffix_id)
-       WHERE w.target_unit_price IS NULL
-    ), hits AS MATERIALIZED (
+       WHERE w.target_unit_price IS NULL${kinds ? sql` AND d.kind IN ${[...kinds]}` : sql``}
+    )`;
+
+/** The user's watches and what qualifies, with what of it is new to them on the site. */
+const qualifying = (userId: string, marketId?: number): SQL => sql`
+    ${foundForWatches(sql`user_id = ${userId}${marketId === undefined ? sql`` : sql` AND market_id = ${marketId}`}`)}, hits AS MATERIALIZED (
       SELECT f.watch_id, f.suffix_id, f.unit_price,
              NOT EXISTS (SELECT 1 FROM auctions.live_api_watch_seen s
                           WHERE s.watch_id = f.watch_id AND s.suffix_id = f.suffix_id

@@ -252,6 +252,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@wow/alerts':
+        specifier: workspace:*
+        version: link:../../packages/alerts
       '@wow/auctions':
         specifier: workspace:*
         version: link:../../packages/auctions
@@ -304,6 +307,9 @@ importers:
       '@wow/fake-oidc':
         specifier: workspace:*
         version: link:../../tools/fake-oidc
+      '@wow/fake-push':
+        specifier: workspace:*
+        version: link:../../tools/fake-push
       embedded-postgres:
         specifier: 16.16.0-beta.19
         version: 16.16.0-beta.19
@@ -314,7 +320,7 @@ importers:
         specifier: 4.3.5
         version: 4.3.5
 
-  packages/auctions:
+  packages/alerts:
     dependencies:
       '@wow/db':
         specifier: workspace:*
@@ -326,6 +332,31 @@ importers:
       '@wow/config':
         specifier: workspace:*
         version: link:../config
+      '@wow/fake-push':
+        specifier: workspace:*
+        version: link:../../tools/fake-push
+      embedded-postgres:
+        specifier: 16.16.0-beta.19
+        version: 16.16.0-beta.19
+
+  packages/auctions:
+    dependencies:
+      '@wow/alerts':
+        specifier: workspace:*
+        version: link:../alerts
+      '@wow/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+    devDependencies:
+      '@wow/config':
+        specifier: workspace:*
+        version: link:../config
+      '@wow/fake-push':
+        specifier: workspace:*
+        version: link:../../tools/fake-push
       embedded-postgres:
         specifier: 16.16.0-beta.19
         version: 16.16.0-beta.19
@@ -495,6 +526,9 @@ importers:
       '@wow/fake-oidc':
         specifier: workspace:*
         version: link:../fake-oidc
+      '@wow/fake-push':
+        specifier: workspace:*
+        version: link:../fake-push
       '@wow/favor':
         specifier: workspace:*
         version: link:../../packages/favor
@@ -513,6 +547,16 @@ importers:
         version: link:../../packages/config
 
   tools/fake-oidc:
+    dependencies:
+      jose:
+        specifier: 6.3.0
+        version: 6.3.0
+    devDependencies:
+      '@wow/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+
+  tools/fake-push:
     dependencies:
       jose:
         specifier: 6.3.0
