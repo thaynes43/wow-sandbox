@@ -171,6 +171,7 @@ describe("tools", () => {
       "auctions_get_watchlist",
       "auctions_list_markets",
       "auctions_mark_watchlist_seen",
+      "auctions_price_quantity",
       "auctions_search_items",
       "auctions_unwatch_item",
       "auctions_watch_item",

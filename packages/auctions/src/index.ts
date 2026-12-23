@@ -17,6 +17,7 @@ export { getNewestComparison, type Comparison } from "./browse/comparison.js";
 export { listAuctionCategories, type AuctionCategory } from "./browse/categories.js";
 export { changePercent, RANKING, rankingRule } from "./browse/ranking.js";
 export { costOfBuying, type PurchaseCost } from "./buying.js";
+export * from "./quote.js";
 export { AUCTION_CUT_PERCENT } from "./fees.js";
 export { DEFAULT_MARKET_SLUG, marketLabel, type MarketKey } from "./markets.js";
 export { formatMoney, moneyInput, parseMoney, toCoins, type Coins } from "./money.js";
