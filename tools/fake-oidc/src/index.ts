@@ -38,8 +38,8 @@ export interface FakeOidc {
   personas: Map<string, Persona>;
   /** Make the next refresh of every grant for this persona fail with invalid_grant. */
   revokeGrants: (personaId: string) => void;
-  /** Make the token endpoint fail with 503, or drop userinfo connections (an outage). */
-  setOutage: (down: boolean, endpoint?: "token" | "userinfo") => void;
+  /** An outage: the token endpoint fails with 503, userinfo drops the connection, or discovery takes it and never answers. */
+  setOutage: (down: boolean, endpoint?: "token" | "userinfo" | "discovery") => void;
   stop: () => Promise<void>;
 }
 
@@ -101,7 +101,7 @@ export async function startFakeOidc(options: FakeOidcOptions): Promise<FakeOidc>
   const codes = new Map<string, CodeRecord>();
   const accessTokens = new Map<string, { personaId: string; expiresAt: number }>();
   const refreshTokens = new Map<string, GrantRecord>();
-  const outage = { token: false, userinfo: false };
+  const outage = { token: false, userinfo: false, discovery: false };
   const issuerPath = options.issuerPath ?? "/application/o/wowforever/";
   let issuer = "";
 
@@ -163,6 +163,7 @@ export async function startFakeOidc(options: FakeOidcOptions): Promise<FakeOidc>
       const path = url.pathname;
 
       if (path === `${issuerPath}.well-known/openid-configuration`) {
+        if (outage.discovery) return;
         const origin = new URL(issuer).origin;
         json(res, 200, {
           issuer,

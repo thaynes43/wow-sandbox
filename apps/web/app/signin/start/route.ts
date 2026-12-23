@@ -16,7 +16,9 @@ export async function POST(req: Request): Promise<Response> {
   const form = await req.formData().catch(() => null);
   const next = safeNext(typeof form?.get("next") === "string" ? (form!.get("next") as string) : "/");
 
-  const res = await runtime.auth.api.signInSocial({
+  const auth = await runtime.signInAuth();
+  if (!auth) return seeOther(`/signin?error=no_answer&next=${encodeURIComponent(next)}`);
+  const res = await auth.api.signInSocial({
     body: {
       provider: AUTHENTIK_PROVIDER_ID,
       callbackURL: next,

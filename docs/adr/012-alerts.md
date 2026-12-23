@@ -22,7 +22,7 @@ Once a minute it looks for people with something new to hear. Not the feed, and 
 - Whether someone still has access is Authentik's to say, and only the web role has those settings and `AUTH_SECRET`. No secret goes anywhere new.
 - It needs the push key anyway, for the test alert.
 - The feed stays as it was. A push service in trouble cannot touch the prices.
-- The loop starts sign-in only once Authentik answers. Better Auth reads Authentik's addresses once per process. If the loop did that while Authentik was still coming up, nobody could sign in until a restart.
+- While Authentik is down, nobody's access can be confirmed and nothing is sent. *(Corrected 2026-12-23, OP1415: this said that Better Auth reads Authentik's addresses once per process, so that a start during an outage needed a restart. It does try again. What was wrong instead is in [ADR-002](002-site-stack-and-access.md), "When Authentik is down".)*
 
 A round with nothing new takes 75 ms for ten people with 200 watches each.
 

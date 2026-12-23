@@ -11,7 +11,7 @@ One image, `ghcr.io/thaynes43/wowforever`, tagged `main`, `sha-<short>` and, fro
 | `web` | Deployment (default command) | 3000 | `GET /api/health` |
 | `mcp` | Deployment, `workingDir: /app/mcp` | set `PORT=8081` | `GET /healthz` |
 | `migrate` | init container before `web` and `mcp`. Also loads the item lists when they changed (0.4 s, 118 MiB; [ADR-011](adr/011-item-names-from-the-game.md)) | | exits 0 |
-| `purge` | CronJob, hourly | | exits 0 |
+| `purge` | CronJob, hourly. Blizzard data past its expiry, then ended sessions, tokens and unused agent registrations | | exits 0 |
 | `feed` | CronJob (see below) | | exits 0; non-zero when a market failed |
 | `seed` | one-off Job, optional (made-up sample data) | | exits 0 |
 | `remove-uploads` | one-off Job when someone's uploads must go (see below) | | exits 0 |
@@ -24,7 +24,7 @@ Both long-running roles share one public origin. Route `PathPrefix(/mcp)` to the
 | --- | --- | --- | --- |
 | `DATABASE_URL` | all | yes | `postgres://<user>:<password>@<host>:5432/<db>` (Postgres 16) |
 | `SITE_URL` | web, mcp | no | `https://wowforever.haynesnetwork.com`; an origin, no path, https in production |
-| `AUTH_SECRET` | web | yes | at least 32 random characters. Signs sessions and encrypts the stored Authentik refresh tokens; and the key that signs alerts; changing it signs everyone out and turns alerts off on every device |
+| `AUTH_SECRET` | web | yes | at least 32 random characters. Signs sessions, and encrypts the stored Authentik refresh tokens and the key that signs alerts; changing it signs everyone out and turns alerts off on every device |
 | `AUTH_ALLOWED_GROUP` | web | no | the value the `groups` claim must contain: `wowforever`, which the provider's scope mapping adds for everyone. It is not an Authentik group. No default: unset means nobody gets in |
 | `OIDC_ISSUER` | web | no | `https://authentik.haynesnetwork.com/application/o/wowforever/` |
 | `OIDC_CLIENT_ID` | web | no | `wowforever` |
@@ -37,6 +37,8 @@ Both long-running roles share one public origin. Route `PathPrefix(/mcp)` to the
 | `FEED_MIN_LISTINGS`, `FEED_MIN_RATIO`, `FEED_RATIO_GRACE_HOURS`, `FEED_NAME_BUDGET`, `FEED_NAME_PAUSE_MS` | feed | no | optional: the minimum auctions and the minimum commodities (each, default 1000), the share of the last snapshot required (0.5), how many hours older than the new data the last snapshot may be before a lasting drop is accepted (3), items to look up per run (2500) and the pause between lookups in ms (50). See [ADR-003](adr/003-blizzard-auction-feed.md) and [ADR-005](adr/005-item-details.md) |
 
 If any `web` variable is missing or invalid, the site starts, logs which ones, and refuses every sign-in.
+
+The site can start before Authentik does. Sign-in works from the moment Authentik answers, without a restart; until then each attempt logs `[auth] authentik_unavailable`.
 
 ## Authentik
 
@@ -72,7 +74,7 @@ Logs are `[uploads]` lines with ids, counts and reasons. They never carry a link
 
 The `web` role sends alerts to phones and desktops ([ADR-012](adr/012-alerts.md)). There is nothing to configure: it makes its own key pair in the database. It needs outbound https to the push services: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` and `*.notify.windows.com`.
 
-Two `web` processes can run side by side during a release; each message still goes out once. Logs are `[alerts]` lines with ids, counts and the service's host and answer, never an item, a name or an address. `waiting` means that Authentik does not answer yet.
+Two `web` processes can run side by side during a release; each message still goes out once. Logs are `[alerts]` lines with ids, counts and the service's host and answer, never an item, a name or an address.
 
 ## The Blizzard feed
 

@@ -5,6 +5,7 @@ import { db as ambientDb, type Database } from "@wow/db";
 import { createAuth, type Auth } from "./auth.js";
 import { readAuthConfig, type AuthConfig } from "./config.js";
 import { createMembershipChecker, type MembershipChecker, type MembershipResult } from "./membership.js";
+import { createSignIn } from "./sign-in.js";
 
 export { createAuth, SIGN_IN_SCOPES, type Auth } from "./auth.js";
 export { AUTHENTIK_PROVIDER_ID, readAuthConfig, type AuthConfig, type AuthConfigResult } from "./config.js";
@@ -29,15 +30,18 @@ export type ViewerResult =
   | { status: "unavailable" };
 
 export interface AuthRuntime {
+  /** Reads and ends sessions. Asks Authentik for nothing, and can sign nobody in. */
   auth: Auth;
+  /** What can sign people in, or null while Authentik does not answer. */
+  signInAuth: () => Promise<Auth | null>;
   config: AuthConfig;
   membership: MembershipChecker;
   getViewer: (headers: Headers) => Promise<ViewerResult>;
 }
 
 /** Wire Better Auth, the membership check and the viewer lookup over one database. */
-export function createAuthRuntime(config: AuthConfig, db: Database, options: { fetch?: typeof fetch } = {}): AuthRuntime {
-  const auth = createAuth(config, db);
+export function createAuthRuntime(config: AuthConfig, db: Database, options: { fetch?: typeof fetch; timeoutMs?: number } = {}): AuthRuntime {
+  const auth = createAuth(config, db, { signIn: false });
   const membership = createMembershipChecker({
     db,
     config,
@@ -61,7 +65,7 @@ export function createAuthRuntime(config: AuthConfig, db: Database, options: { f
     };
   }
 
-  return { auth, config, membership, getViewer };
+  return { auth, signInAuth: createSignIn({ db, config, ...options }), config, membership, getViewer };
 }
 
 let runtime: AuthRuntime | null | undefined;
@@ -83,26 +87,6 @@ export function getAuthRuntime(): AuthRuntime | null {
   }
   runtime = createAuthRuntime(result.config, ambientDb);
   return runtime;
-}
-
-/**
- * The runtime for work that no visitor asked for, or null while Authentik does
- * not answer. Better Auth reads Authentik's addresses once, when the runtime is
- * made, and without them sign-in fails until the process restarts. A task that
- * runs right after a start must therefore not be the one to make it while
- * Authentik is still coming up.
- */
-export async function getAuthRuntimeOnceReachable(): Promise<AuthRuntime | null> {
-  if (runtime !== undefined) return runtime;
-  const result = readAuthConfig();
-  if (result.ok) {
-    const answers = await fetch(result.config.oidc.discoveryUrl, { signal: AbortSignal.timeout(5000) }).then(
-      (res) => res.ok,
-      () => false,
-    );
-    if (!answers) return null;
-  }
-  return getAuthRuntime();
 }
 
 export function authConfigProblems(): string[] {

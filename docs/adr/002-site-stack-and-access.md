@@ -53,6 +53,15 @@ So after deactivation, a web session ends within five minutes and an agent loses
 
 **The development issuer cannot reach production.** `tools/fake-oidc` stands in for Authentik in tests and `pnpm dev`. It refuses to start when `NODE_ENV` is `production`, it listens only on loopback over plain http, the sign-in config refuses an http or loopback issuer in production, and the image does not contain it.
 
+**When Authentik is down** (2026-12-23, OP1415). Two Better Auth instances share the database and `AUTH_SECRET`:
+
+- One reads and ends sessions. It knows no provider, asks Authentik for nothing and can sign nobody in. People whose access was confirmed in the last five minutes keep using the site.
+- The other can sign people in. Better Auth reads Authentik's addresses while it starts, without a time limit, so this one is made only once Authentik has answered, at the first sign-in. Until then a sign-in says that Authentik is not answering. The next one tries again, so nothing needs a restart.
+- Everyone who waits shares one attempt, five seconds at most. Requests of one person share one access check in the same way.
+- `/api/health` touches none of this.
+
+**What sign-ins leave behind is pruned** (2026-12-23, OP1415; answers half of Q-07). The hourly `purge` role removes sessions, consents, codes and tokens a day after they ended, and agent registrations that got no token for 90 days and hold nothing. A used refresh token stays until it expires: if it comes back, it was stolen, and that ends everything issued after it. An agent that comes back after 90 days registers again.
+
 ### 4. Auction data in this first cut
 
 - Markets, items, scans and per-scan item summaries follow ADR-001. Blizzard API rows have their own tables; the database holds their expiry to at most 30 days after fetch (a CHECK) and 30 days from now (a trigger), and on an update `fetched_at` is fixed and the expiry can only move earlier, so a row cannot be re-stamped to live longer; `auctions.purge_expired_api_data()` deletes expired rows, and readers use the `live_api_*` views, which hide them. Scans have no API source, so API data has no way into permanent history. The Blizzard feed that writes these tables is [ADR-003](003-blizzard-auction-feed.md).
@@ -78,4 +87,4 @@ So after deactivation, a web session ends within five minutes and an agent loses
 - **Q-04: item names.** Answered 2026-12-22 (ADR-003): names from Blizzard's API live in `auctions.api_item_names` under the 30-day rule, never in `auctions.items`. Readers prefer `auctions.items` (for names an upload can supply later), then Blizzard's live name, then "Item <id>". About a third of listed items have no name in Blizzard's API.
 - **Q-05: consent screen.** Kept from Cigar Journal. For one small group it may be one click too many; it also shows what an agent may do.
 - **Q-06: seed data in production.** The `seed` role exists. Whether the first deployment runs it, and when to remove the sample scans, is the deployment story's call.
-- **Q-07: registration abuse.** Client registration has no rate limit, and unused clients and expired authorization rows are never pruned. A limit at the ingress and a periodic prune are the follow-up.
+- **Q-07: registration abuse.** Client registration has no rate limit; a limit at the ingress is the follow-up. Unused clients and expired rows are pruned since 2026-12-23 (decision 3).

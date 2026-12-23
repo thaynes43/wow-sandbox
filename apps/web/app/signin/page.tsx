@@ -17,6 +17,7 @@ const MESSAGES: Record<string, string> = {
   group_not_configured: "Sign-in is not configured.",
   not_configured: "Sign-in is not configured.",
   unavailable: "Authentik could not confirm your access just now. Try again in a minute.",
+  no_answer: "Authentik is not answering right now. Try again in a minute.",
   access_denied: "Sign-in was cancelled.",
 };
 

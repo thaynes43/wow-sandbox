@@ -1,6 +1,7 @@
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { account, oauthAccessToken, oauthRefreshToken, session, users, type Database } from "@wow/db";
+import { readAddresses, UPSTREAM_TIMEOUT_MS, type Addresses } from "./addresses.js";
 import { AUTHENTIK_PROVIDER_ID, type AuthConfig } from "./config.js";
 import { checkGroups } from "./groups.js";
 import { authLog } from "./log.js";
@@ -21,14 +22,8 @@ import { authLog } from "./log.js";
 // such token minted from a still-fresh check: ten minutes in all.
 
 export const MEMBERSHIP_MAX_AGE_MS = 5 * 60 * 1000;
-const UPSTREAM_TIMEOUT_MS = 5000;
 
 export type MembershipResult = "ok" | "revoked" | "unavailable";
-
-interface Discovery {
-  token_endpoint: string;
-  userinfo_endpoint: string;
-}
 
 export interface MembershipDeps {
   db: Database;
@@ -62,18 +57,10 @@ export async function revokeUserAccess(db: Database, userId: string, reason: str
 
 export function createMembershipChecker(deps: MembershipDeps) {
   const doFetch = deps.fetch ?? fetch;
-  let discovery: Promise<Discovery> | undefined;
+  let discovery: Promise<Addresses> | undefined;
 
-  async function getDiscovery(): Promise<Discovery> {
-    discovery ??= (async () => {
-      const res = await doFetch(deps.config.oidc.discoveryUrl, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
-      if (!res.ok) throw new Error(`discovery returned ${res.status}`);
-      const body = (await res.json()) as Partial<Discovery>;
-      if (typeof body.token_endpoint !== "string" || typeof body.userinfo_endpoint !== "string") {
-        throw new Error("discovery lacks token or userinfo endpoint");
-      }
-      return { token_endpoint: body.token_endpoint, userinfo_endpoint: body.userinfo_endpoint };
-    })();
+  async function getDiscovery(): Promise<Addresses> {
+    discovery ??= readAddresses(deps.config, doFetch);
     try {
       return await discovery;
     } catch (error) {
@@ -86,15 +73,28 @@ export function createMembershipChecker(deps: MembershipDeps) {
     return !!checkedAt && Date.now() - checkedAt.getTime() < maxAgeMs;
   }
 
+  const running = new Map<string, Promise<MembershipResult>>();
+
   /**
    * Is this user still in the group? Answers from the last confirmation while it
    * is fresh; otherwise asks Authentik. Revokes everything on a definite no.
+   *
+   * Requests for the same user at the same moment share one check. Each check
+   * holds a database connection while it asks, so one page's requests could
+   * otherwise use up all of them while Authentik is slow.
    */
-  async function ensureMembership(
-    userId: string,
-    options: { maxAgeMs?: number } = {},
-  ): Promise<MembershipResult> {
+  function ensureMembership(userId: string, options: { maxAgeMs?: number } = {}): Promise<MembershipResult> {
     const maxAgeMs = options.maxAgeMs ?? MEMBERSHIP_MAX_AGE_MS;
+    const key = `${userId} ${maxAgeMs}`;
+    let check = running.get(key);
+    if (!check) {
+      check = checkMembership(userId, maxAgeMs).finally(() => running.delete(key));
+      running.set(key, check);
+    }
+    return check;
+  }
+
+  async function checkMembership(userId: string, maxAgeMs: number): Promise<MembershipResult> {
     const first = await deps.db
       .select({ checkedAt: users.membershipCheckedAt })
       .from(users)
