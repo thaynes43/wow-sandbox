@@ -40,6 +40,8 @@ export interface FakeOidc {
   revokeGrants: (personaId: string) => void;
   /** An outage: the token endpoint fails with 503, userinfo drops the connection, or discovery takes it and never answers. */
   setOutage: (down: boolean, endpoint?: "token" | "userinfo" | "discovery") => void;
+  /** Settles when the next request is taken and left unanswered (a discovery outage). */
+  nextUnanswered: () => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -102,6 +104,7 @@ export async function startFakeOidc(options: FakeOidcOptions): Promise<FakeOidc>
   const accessTokens = new Map<string, { personaId: string; expiresAt: number }>();
   const refreshTokens = new Map<string, GrantRecord>();
   const outage = { token: false, userinfo: false, discovery: false };
+  const unanswered: (() => void)[] = [];
   const issuerPath = options.issuerPath ?? "/application/o/wowforever/";
   let issuer = "";
 
@@ -163,7 +166,10 @@ export async function startFakeOidc(options: FakeOidcOptions): Promise<FakeOidc>
       const path = url.pathname;
 
       if (path === `${issuerPath}.well-known/openid-configuration`) {
-        if (outage.discovery) return;
+        if (outage.discovery) {
+          for (const taken of unanswered.splice(0)) taken();
+          return;
+        }
         const origin = new URL(issuer).origin;
         json(res, 200, {
           issuer,
@@ -319,6 +325,7 @@ export async function startFakeOidc(options: FakeOidcOptions): Promise<FakeOidc>
     setOutage: (down, endpoint = "token") => {
       outage[endpoint] = down;
     },
+    nextUnanswered: () => new Promise<void>((resolve) => unanswered.push(resolve)),
     stop: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

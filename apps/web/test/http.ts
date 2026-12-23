@@ -47,21 +47,33 @@ export function serve(handler: (req: Request) => Promise<Response>): Promise<Run
  * passed on, the connection to it goes, the answer goes with it, and the sender
  * gets a 502. On the live path that is a race; here it always happens, so a
  * test that passes does not depend on luck.
+ *
+ * The 502 goes out once the sender has finished. Closing a connection that
+ * still has unread data resets it, and on Windows the reset also throws away
+ * the 502 on its way: the sender would get ECONNRESET instead.
  */
 export function startStrictProxy(target: string): Promise<Running> {
   return listen(
     http.createServer((req, res) => {
+      let failed = false;
       const fail = () => {
+        if (failed || res.headersSent) return;
+        failed = true;
+        const answer502 = () => res.writeHead(502, { "content-type": "text/plain" }).end("error code: 502");
+        req.unpipe(upstream);
+        if (req.readableEnded) return answer502();
+        req.once("end", answer502);
         req.resume();
-        if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" }).end("error code: 502");
       };
       const headers = { ...req.headers, host: new URL(target).host };
       const upstream = http.request(new URL(req.url!, target), { method: req.method, headers, agent: false });
       upstream.on("error", fail);
       upstream.on("response", (answer) => {
         if (!upstream.writableFinished) {
+          // In this order: dropping the connection can raise an error that lands here again.
+          fail();
           upstream.destroy();
-          return fail();
+          return;
         }
         answer.on("error", fail);
         res.writeHead(answer.statusCode!, answer.headers);

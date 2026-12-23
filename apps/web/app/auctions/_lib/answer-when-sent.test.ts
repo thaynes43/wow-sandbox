@@ -21,8 +21,10 @@ const MB = 1_000_000;
 describe("an answer that comes while the sender is still sending", () => {
   it("is lost behind the proxy: this is the bug", async () => {
     const { proxy } = await behindProxy(async () => no());
-    expect(await send(proxy, { body: zeros(20 * MB) })).toMatchObject({ status: 502, text: "error code: 502" });
-    expect(await send(proxy, { body: zeros(20 * MB), length: 20 * MB })).toMatchObject({ status: 502 });
+    // Sent in full: the sender's connection is never reset under it.
+    const lost = { status: 502, text: "error code: 502", sent: 20 * MB };
+    expect(await send(proxy, { body: zeros(20 * MB) })).toEqual(lost);
+    expect(await send(proxy, { body: zeros(20 * MB), length: 20 * MB })).toEqual(lost);
   });
 
   it("arrives when it waits, chunked or with a known length", async () => {
@@ -47,10 +49,17 @@ describe("the wait", () => {
 
   it("ends at the byte limit, declared or not, and closes the connection", async () => {
     const { server, read } = await answers({ atOnce: 4, bytes: 2 * MB, ms: 60_000 });
-    await send(server, { body: zeros(80 * MB) }).then((r) => expect(r.status).toBe(404), (e: Error) => expect(e.message).toMatch(/ECONNRESET|EPIPE|socket hang up/));
+    // The server closes on a sender that is still sending. The sender gets the
+    // answer or a broken connection, and which one differs between systems.
+    const answeredOrCut = (body: Parameters<typeof send>[1]) =>
+      send(server, body).then(
+        (r) => expect(r.status).toBe(404),
+        (e: NodeJS.ErrnoException) => expect(e.code).toMatch(/^(ECONNRESET|ECONNABORTED|EPIPE)$/),
+      );
+    await answeredOrCut({ body: zeros(80 * MB) });
     expect(read()).toBeLessThan(4 * MB);
     const before = read();
-    await send(server, { body: zeros(80 * MB), length: 80 * MB }).then((r) => expect(r.status).toBe(404), (e: Error) => expect(e.message).toMatch(/ECONNRESET|EPIPE|socket hang up/));
+    await answeredOrCut({ body: zeros(80 * MB), length: 80 * MB });
     expect(read() - before).toBeLessThan(1 * MB);
   });
 
