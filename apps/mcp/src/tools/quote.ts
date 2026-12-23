@@ -102,7 +102,7 @@ export function registerQuoteTool(server: McpServer, db: Database): void {
       const found = await resolveMarket(db, market);
       if (!found) return fail(UNKNOWN_MARKET);
       const quote = await quoteShoppingList(db, { marketId: found.id, items, show: prices });
-      if (!quote) return fail(`${found.label} has no auction prices yet.`);
+      if (!quote) return fail({ reason: "no_data", message: `${found.label} has no auction prices yet.`, fields: ["market"], useTool: "auctions_list_markets" });
       mcpLog("tool", { name: "auctions_price_quantity", results: quote.lines.length });
       return ok({
         market: found.slug,

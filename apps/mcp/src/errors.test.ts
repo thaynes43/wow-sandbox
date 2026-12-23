@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { EXPORT_LIMITS, seedSampleData, WATCH_LIMITS } from "@wow/auctions";
+import { EXPORT_LIMITS, markets, seedSampleData, WATCH_LIMITS } from "@wow/auctions";
 import { writeListings } from "@wow/auctions/testing/market";
 import { startTestMcp, type RawResult, type TestMcp } from "./testing/server.js";
 import { ERROR_REASONS, fail, type Problem } from "./tools/errors.js";
@@ -16,6 +16,7 @@ let tools: Map<string, string[]>;
 beforeAll(async () => {
   mcp = await startTestMcp();
   await seedSampleData(mcp.pg.db);
+  await mcp.pg.db.insert(markets).values({ region: "us", ruleset: "hardcore", faction: "alliance" });
   reader = await mcp.token();
   personal = await mcp.token("read personal");
   const { result } = await mcp.rpc(reader, "tools/list");
@@ -76,6 +77,7 @@ describe("a failed call", () => {
     ["auctions_get_item_history", { itemId: 2589, ...nowhere }, unknownMarket],
     ["auctions_get_item_records", { itemId: 2589, ...nowhere }, unknownMarket],
     ["auctions_get_watchlist", nowhere, unknownMarket],
+    ["auctions_price_quantity", { items: [{ item: 2589, quantity: 5 }], ...nowhere }, unknownMarket],
     ["auctions_watch_item", { itemId: 2589, ...nowhere }, unknownMarket, "personal"],
     ["auctions_mark_watchlist_seen", { asOf: "2026-12-01T00:00:00Z", ...nowhere }, unknownMarket, "personal"],
     ["favor_plan", { favor: 10, ...nowhere }, unknownMarket],
@@ -96,6 +98,7 @@ describe("a failed call", () => {
     ["crafting_recommend", { mode: "buy_all", professions: [mining, mining] }, { reason: "invalid_input", fields: ["professions"] }],
     ["auctions_browse", {}, { reason: "no_data", fields: ["market"], useTool: "auctions_search_items" }],
     ["auctions_find_deals", {}, { reason: "no_data", fields: ["market"], useTool: "auctions_list_markets" }],
+    ["auctions_price_quantity", { items: [{ item: 2589, quantity: 5 }], market: "us-hardcore-alliance" }, { reason: "no_data", fields: ["market"], useTool: "auctions_list_markets" }],
     ["auctions_watch_item", { itemId: 2589 }, { reason: "not_allowed" }],
     ["auctions_unwatch_item", { watchId }, { reason: "not_allowed" }],
     ["auctions_mark_watchlist_seen", { asOf: "2026-12-01T00:00:00Z" }, { reason: "not_allowed" }],
