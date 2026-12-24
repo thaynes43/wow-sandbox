@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: GearLedger
+## Notes: Records your gear for each talent spec, your bags and your bank in a file. It only reads. /gearledger shows what is recorded.
+## Version: 1.0.0
+## X-License: MIT
+## SavedVariables: GearLedgerDB
+
+GearLedger.lua

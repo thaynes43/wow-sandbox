@@ -2,6 +2,7 @@
 
 | Addon | What it does | Command | License |
 | --- | --- | --- | --- |
+| [GearLedger](GearLedger/README.md) | Records your gear for each talent spec, your bags and your bank in a file | `/gearledger` | [MIT](GearLedger/LICENSE) |
 | [Revelation Timers](RevelationTimers/README.md) | Tracks Serenity, Revelation and Innervate on a Paladin | `/revelation` | [MIT](RevelationTimers/LICENSE) |
 
 ## Folder layout
