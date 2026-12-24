@@ -49,6 +49,7 @@ export interface FakeOidc {
 export function defaultPersonas(group: string): Persona[] {
   return [
     { id: "member", sub: "fake-sub-member-0001", email: "member@example.test", name: "Test Member", groups: [group, "other"] },
+    { id: "newcomer", sub: "fake-sub-newcomer-0005", email: "newcomer@example.test", name: "Test Newcomer", groups: [group] },
     { id: "outsider", sub: "fake-sub-outsider-0002", email: "outsider@example.test", name: "Test Outsider", groups: ["other"] },
     { id: "no-groups", sub: "fake-sub-nogroups-0003", email: "nogroups@example.test", name: "Test No Groups" },
     { id: "bad-groups", sub: "fake-sub-badgroups-0004", email: "badgroups@example.test", name: "Test Bad Groups", groups: group },

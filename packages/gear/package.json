@@ -6,7 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./slots": "./src/slots.ts",
-    "./testing": "./src/testing/ledger-file.ts"
+    "./testing": "./src/testing/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

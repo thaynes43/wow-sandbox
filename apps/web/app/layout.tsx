@@ -39,17 +39,17 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           Skip to content
         </a>
         <header className="border-b border-line bg-surface">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 px-4 sm:h-14 sm:flex-nowrap sm:gap-x-5">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 px-4 md:h-14 md:flex-nowrap md:gap-x-5">
             <Link href="/" className="flex h-14 shrink-0 items-center font-semibold tracking-tight text-fg no-underline">
               {SITE_NAME}
             </Link>
             {viewer ? (
-              <nav aria-label="Sections" className="order-last -mx-2.5 w-full overflow-x-auto pb-2 sm:order-none sm:mx-0 sm:w-auto sm:pb-0">
+              <nav aria-label="Sections" className="order-last -mx-2.5 w-full overflow-x-auto pb-2 md:order-none md:mx-0 md:w-auto md:shrink-0 md:pb-0">
                 <NavLinks sections={SECTIONS} />
               </nav>
             ) : null}
             {viewer ? (
-              <div className="ml-auto flex items-center gap-3">
+              <div className="ml-auto flex min-w-0 items-center gap-3">
                 {/* A new time with every render of the layout, so a saved change is counted at once. */}
                 {SECTIONS.map(({ mark }) => (mark ? <HeaderMark key={mark.href} mark={mark} renderedAt={Date.now()} /> : null))}
                 <span className="hidden max-w-48 truncate text-sm text-fg-2 sm:inline" title={viewer.email}>
@@ -58,7 +58,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 <form action="/signout" method="post">
                   <button
                     type="submit"
-                    className="rounded-md border border-line px-2.5 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg"
+                    className="whitespace-nowrap rounded-md border border-line px-2.5 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg"
                   >
                     Sign out
                   </button>

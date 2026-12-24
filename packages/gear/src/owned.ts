@@ -1,5 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
-import { itemFact, joinItemFacts, normalizeQuery, suffixName, type CategoryFilter } from "@wow/auctions";
+import { groupCategories, itemFact, joinItemFacts, normalizeQuery, suffixName, type AuctionCategory, type CategoryFilter } from "@wow/auctions";
 import type { Database } from "@wow/db";
 import type { GearCharacter, Role } from "./characters.js";
 import { copyKey, describeItems, toCopy, type GearItem } from "./describe.js";
@@ -68,7 +68,7 @@ export async function listOwnedItems(
       WITH mine AS MATERIALIZED (
         SELECT o.*, (o.place <> 'equipped' AND o.slot = 0) AS as_bag FROM gear.owned_items o
          WHERE o.user_id = ${userId} ${filters.place ? sql`AND o.place = ${filters.place}` : sql``}
-           AND (o.character_id = ANY(${sql.param(characters.map((c) => c.id))}::uuid[]) OR o.account_id = ANY(${sql.param(characters.map((c) => c.accountId))}::uuid[]))
+           AND ${ofCharacters(characters)}
       ), kinds AS (
         SELECT item_id, enchant_id, gem_ids, bonus_ids, sum(count)::bigint AS count, bool_and(link_known) AS link_known FROM mine GROUP BY 1, 2, 3, 4
       ), named AS (
@@ -113,6 +113,27 @@ export async function listOwnedItems(
       usedBy: used.get(copyKey(toCopy(row))) ?? [],
     })),
   };
+}
+
+/** Rows `o` of gear.owned_items that are these characters' or in their accounts' banks. */
+const ofCharacters = (characters: readonly GearCharacter[]): SQL => sql`
+  (o.character_id = ANY(${sql.param(characters.map((c) => c.id))}::uuid[]) OR o.account_id = ANY(${sql.param(characters.map((c) => c.accountId))}::uuid[]))`;
+
+/** The categories of what these characters own, for the filter. `items` counts different items, wherever they are. */
+export async function listOwnedCategories(
+  db: Database,
+  { userId, characters }: { userId: string; characters: readonly GearCharacter[] },
+): Promise<{ categories: AuctionCategory[]; uncategorized: number }> {
+  const result = await db.execute(sql`
+    SELECT f.class_id, max(f.class) AS class, f.subclass_id, max(f.subclass) AS subclass, count(*)::int AS items FROM (
+      SELECT ${itemFact.classId} AS class_id, ${itemFact.class} AS class, ${itemFact.subclassId} AS subclass_id, ${itemFact.subclass} AS subclass
+        FROM (SELECT DISTINCT o.item_id FROM gear.owned_items o WHERE o.user_id = ${userId} AND ${ofCharacters(characters)}) own
+             ${joinItemFacts(sql`own.item_id`)}
+    ) f
+     GROUP BY f.class_id, f.subclass_id
+     ORDER BY f.class_id, f.subclass_id
+     LIMIT 500`);
+  return groupCategories(result.rows);
 }
 
 /** What the first bonus id that has a name is called. */

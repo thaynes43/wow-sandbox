@@ -16,7 +16,7 @@ The game writes the file when you log out or type `/reload`, and not when it cra
 
 `_forever_/WTF/Account/<account>/SavedVariables/GearLedger.lua`
 
-One file holds all characters of the account, with their names.
+One file holds all characters of the account, with their names. Send it to the site on its Gear page, under Upload.
 
 ## What it records
 

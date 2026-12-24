@@ -14,6 +14,7 @@
     "@wow/fake-oidc": "workspace:*",
     "@wow/fake-push": "workspace:*",
     "@wow/favor": "workspace:*",
+    "@wow/gear": "workspace:*",
     "drizzle-orm": "0.45.4",
     "embedded-postgres": "16.16.0-beta.19",
     "tsx": "4.23.15"

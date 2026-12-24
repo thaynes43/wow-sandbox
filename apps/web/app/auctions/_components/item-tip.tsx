@@ -11,10 +11,10 @@ import { ItemName } from "./item-name";
 export const tip = (id: number, bonus = false) => ({ "data-tip": id, "data-tip-bonus": bonus ? "" : undefined });
 
 /** An item name that belongs to no link or control: the name itself opens the card. Without a quality it takes the colour of the text around it. */
-export function ItemTip({ id, name, quality, className }: { id: number; name: string; quality?: number; className?: string }) {
+export function ItemTip({ id, name, quality, suffix, bonus, className }: { id: number; name: string; quality?: number | null; suffix?: string | null; bonus?: boolean; className?: string }) {
   return (
-    <button type="button" {...tip(id)} data-tip-open="" aria-haspopup="dialog" className="cursor-help text-left underline-offset-2 hover:underline">
-      {quality === undefined ? name : <ItemName name={name} quality={quality} className={className} />}
+    <button type="button" {...tip(id, bonus)} data-tip-open="" aria-haspopup="dialog" className="cursor-help text-left underline-offset-2 hover:underline">
+      {quality === undefined ? name : <ItemName name={name} quality={quality} suffix={suffix} className={className} />}
     </button>
   );
 }

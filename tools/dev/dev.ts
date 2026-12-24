@@ -6,6 +6,7 @@ import { startTestPostgres } from "@wow/db/testing";
 import { defaultPersonas, startFakeOidc } from "@wow/fake-oidc";
 import { startFakePush } from "@wow/fake-push";
 import { writeMadeUpCraftingPrices } from "./crafting-prices.js";
+import { storeMadeUpGear } from "./gear.js";
 import { storeMadeUpDetails } from "./item-details.js";
 
 // `pnpm dev`: the whole site on this machine with nothing real in it. A
@@ -33,6 +34,10 @@ const details = await storeMadeUpDetails(pg.db);
 const priced = await writeMadeUpCraftingPrices(pg.db, DEFAULT_MARKET_SLUG);
 console.log(`[dev] postgres ready, sample data: ${seeded.scans} scans, made-up details for ${details} items, made-up prices for ${priced} crafting items`);
 
+const personas = defaultPersonas(GROUP);
+const characters = await storeMadeUpGear(pg.db, personas.find((p) => p.id === "member")!);
+console.log(`[dev] ${characters} made-up characters with their gear for Test Member; Test Newcomer has none`);
+
 if (process.env.DEV_AUCTIONS === "full") {
   // Details first: the deals look at what vendors pay.
   await writeMadeUpDetails(pg.db, madeUpItems());
@@ -43,7 +48,7 @@ if (process.env.DEV_AUCTIONS === "full") {
 const idp = await startFakeOidc({
   port: Number(process.env.FAKE_OIDC_PORT ?? 9400),
   client: { ...CLIENT, redirectUris: [`${SITE_URL}/api/auth/callback/authentik`] },
-  personas: defaultPersonas(GROUP),
+  personas,
 });
 console.log(`[dev] fake Authentik at ${idp.issuer}`);
 

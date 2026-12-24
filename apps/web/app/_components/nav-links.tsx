@@ -15,7 +15,7 @@ export function NavLinks({ sections }: { sections: Section[] }) {
             <Link
               href={section.href}
               aria-current={active ? "page" : undefined}
-              className={`rounded-md px-2.5 py-1.5 text-sm no-underline transition-colors ${
+              className={`whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm no-underline transition-colors ${
                 active ? "bg-surface-2 font-medium text-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg"
               }`}
             >

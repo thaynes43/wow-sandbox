@@ -11,6 +11,17 @@ export function formatAge(date: Date, now: number = Date.now()): string {
   return `${Math.floor(ms / DAY)} d ago`;
 }
 
+const some = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+
+/** The same in whole words, for text: "just now", "12 minutes ago", "3 hours ago", "2 days ago". */
+export function formatAgeInWords(date: Date, now: number = Date.now()): string {
+  const ms = Math.max(0, now - date.getTime());
+  if (ms < MINUTE) return "just now";
+  if (ms < HOUR) return some(Math.floor(ms / MINUTE), "minute");
+  if (ms < DAY) return some(Math.floor(ms / HOUR), "hour");
+  return some(Math.floor(ms / DAY), "day");
+}
+
 /** Older than a day: worth flagging next to a price. */
 export function isStale(date: Date, now: number = Date.now()): boolean {
   return now - date.getTime() > DAY;

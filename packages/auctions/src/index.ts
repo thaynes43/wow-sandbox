@@ -14,7 +14,7 @@ export * from "./item-details.js";
 export { slotWord, type KnownItem } from "./known-item.js";
 export * from "./browse/query.js";
 export { getNewestComparison, type Comparison } from "./browse/comparison.js";
-export { listAuctionCategories, listGameCategories, type AuctionCategory } from "./browse/categories.js";
+export { groupCategories, listAuctionCategories, listGameCategories, type AuctionCategory } from "./browse/categories.js";
 export { changePercent, RANKING, rankingRule } from "./browse/ranking.js";
 export { costOfBuying, type PurchaseCost } from "./buying.js";
 export * from "./quote.js";

@@ -11,6 +11,8 @@ export interface Whereabouts {
   place: Place;
   /** The game's number of the bag or tab. */
   container: number;
+  /** The place in it, or the equipment slot. Together they say which copy it is. */
+  slot: number;
 }
 
 export interface GearPiece {
@@ -51,7 +53,6 @@ interface Piece extends Copy {
 interface OwnedCopy extends Copy, Whereabouts {
   characterId: string | null;
   accountId: string | null;
-  slot: number;
 }
 
 /** What each piece of a source is, and which owned copy that is. */
@@ -177,7 +178,7 @@ async function toGear(db: Database, matched: Matched): Promise<Map<Source, WornG
             .map(({ piece, copy }) => ({
               slot: piece.slot,
               item: described.get(piece)!,
-              where: copy ? { place: copy.place, container: copy.container } : null,
+              where: copy ? { place: copy.place, container: copy.container, slot: copy.slot } : null,
             }))
             .sort((a, b) => byOrder(a.slot, b.slot)),
           empty: EQUIPMENT_SLOTS.map(([slot]) => slot as number).filter((slot) => !worn.has(slot) && !source.ignored.includes(slot)),
