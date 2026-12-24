@@ -116,6 +116,14 @@ describe("a part", () => {
     expect(await owned(ann)).toEqual(["900010 bags", "900011 bank"]);
   });
 
+  it("stays when most of a newer one cannot be read, which is not empty", async () => {
+    await file([with_(NOW - 5 * HOUR, NOW - 5 * HOUR, 900_010)]);
+    const newer = fakeLedger({ characters: [{ guid: A, seenAt: NOW - HOUR, bank: { at: NOW - HOUR, containers: tab(900_020, 900_021, 900_022) } }] });
+    expect(await send(newer.replaceAll("item:90002", "thing:90002"))).toMatchObject({ status: "stored", items: 0, skipped: 3 });
+    expect(await owned(ann)).toEqual(["900010 bags", "900011 bank"]);
+    expect((await listGearCharacters(pg.db, ann))[0]!.places.bank!.seenAt).toEqual(new Date((NOW - 5 * HOUR) * 1000));
+  });
+
   it("stays when a newer file leaves it out, and so do characters and talents", async () => {
     await file([with_(NOW - 5 * HOUR, NOW - 5 * HOUR, 900_010, { specs: { 1: { trees: [["Holy", 31]], wornAt: NOW - 5 * HOUR, worn: { 1: 900_050 } } } }), { guid: B, name: "Other", seenAt: NOW - 6 * HOUR }], {
       accountBank: { at: NOW - 5 * HOUR, containers: vault(900_099) },

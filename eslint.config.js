@@ -6,7 +6,7 @@ export default [
   {
     // The stand-in Authentik is for tests and `pnpm dev` only (ADR-002).
     files: ["apps/**/*.{ts,tsx}", "packages/*/src/**/*.ts"],
-    ignores: ["**/*.test.ts"],
+    ignores: ["**/*.test.ts", "apps/web/test/**"],
     rules: {
       "no-restricted-imports": [
         "error",

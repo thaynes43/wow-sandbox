@@ -315,14 +315,21 @@ class Interpreter {
     return out;
   }
 
-  /** A part with a time; without one it cannot be compared with what is stored. */
+  /**
+   * A part with a time; without one it cannot be compared with what is stored.
+   * When most of its entries cannot be read, it is not used at all: it would
+   * pass for a nearly empty place and replace what is known.
+   */
   private part(kind: PartKind, at: unknown, rest: { group?: SpecGroup; items?: () => LedgerItem[]; containers?: LedgerPart["containers"]; sets?: LedgerSet[] }): LedgerPart[] {
     const time = this.time(at);
     if (time === null) {
       this.skip();
       return [];
     }
-    return [{ kind, group: rest.group ?? 0, at: time, items: rest.items?.() ?? [], containers: rest.containers ?? [], sets: rest.sets ?? [] }];
+    const before = this.skipped;
+    const items = rest.items?.() ?? [];
+    if (this.skipped - before > items.length) return [];
+    return [{ kind, group: rest.group ?? 0, at: time, items, containers: rest.containers ?? [], sets: rest.sets ?? [] }];
   }
 
   private trees(list: Table | undefined): TalentTree[] | null {

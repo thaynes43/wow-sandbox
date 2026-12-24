@@ -314,12 +314,14 @@ describe("an upload", () => {
 });
 
 it("a character that owns as much as a file can hold still gives a bounded answer", async () => {
-  const tab = (from: number) => ({ slots: 200, items: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [i + 1, { id: from + i, enchant: 1900, bonuses: [12718], count: 20 }])) });
+  const tab = (from: number) => ({ slots: 200, items: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [i + 1, { id: from + i, enchant: 2802, bonuses: [12718], count: 20 }])) });
   const full = (first: number, tabs: number) => ({ at: NOW - HOUR, containers: Object.fromEntries(Array.from({ length: tabs }, (_, i) => [first + i, tab(900_000 + (first + i) * 200)])) });
   await send({ characters: [character({ bags: full(0, 6), bank: full(6, 9) })], accountBank: full(15, 9) });
   const result = await mcp.call(token, "gear_list_items", { limit: GEAR_TOOL_LIMITS.itemsMax });
   const answer = JSON.parse(result.content[0]!.text) as Json;
   expect(answer).toMatchObject({ matches: 4_800, nextPage: 2 });
   expect(answer.items).toHaveLength(GEAR_TOOL_LIMITS.itemsMax);
+  // Nobody can name the item or its enchant: both still have their ids.
+  expect(answer.items[0]).toMatchObject({ id: 900_000, name: "Item 900000", nameKnown: false, suffix: "of the Eagle", enchant: { id: 2802, name: null }, category: null, does: null });
   expect(result.content[0]!.text.length).toBeLessThan(40_000);
 });

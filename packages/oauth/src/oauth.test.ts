@@ -107,7 +107,7 @@ describe("authorization", () => {
   it("offers each kind of writing as a scope of its own, never as a default, and names it on the consent screen", async () => {
     expect(protectedResourceMetadata().scopes_supported).toEqual(["read", "upload", "personal", "offline_access"]);
     expect(SCOPE_DESCRIPTIONS.upload).toMatch(/upload files .* in your name/i);
-    expect(SCOPE_DESCRIPTIONS.personal).toBe("Change your own watchlist and professions on this site");
+    expect(SCOPE_DESCRIPTIONS.personal).toBe("Change your own watchlist, professions and gear choices on this site");
     // Reading them needs no more than `read`, so its line says so.
     expect(SCOPE_DESCRIPTIONS.read).toMatch(/your own watchlist, professions/);
     // `professions` was offered for a few hours on 2026-12-22 and is no scope any more.

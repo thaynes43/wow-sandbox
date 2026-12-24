@@ -15,10 +15,11 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/auctions/watchlist` | The viewer's own watchlist: what qualifies now, what is new, target prices. `/auctions/watchlist/count` feeds the star in the header. Alerts to phones and desktops are turned on here ([ADR-012](../docs/adr/012-alerts.md)); `alerts.ts` sends them |
 | `/auctions/items/<id>` | An item's latest price per variant, the cheapest listings and what buying many costs, history chart and scans |
 | `/auctions/items/<id>/details` | What an item does, as JSON for the item card ([ADR-005](../docs/adr/005-item-details.md)); signed-in people only |
-| `/auctions/upload` | Send an Auctioneer scan, see and take back your own ([ADR-008](../docs/adr/008-export-uploads-and-records.md)). `/auctions/upload/send` takes the page's file, `/auctions/upload/<token>` an agent's one-time link (`GET` only asks whether it works). A new answer to a request with a file goes through `answerWhenSent` |
+| `/auctions/upload` | Send an Auctioneer scan, see and take back your own ([ADR-008](../docs/adr/008-export-uploads-and-records.md)). `/auctions/upload/send` takes the page's file, `/auctions/upload/<token>` an agent's one-time link (`GET` only asks whether it works). Every section's upload endpoints are made by `lib/uploads`, where a new answer to a request with a file goes through `answerWhenSent` |
 | `/favor` | Pick Merchant's Favor rewards, get what to buy, fill and hand in ([ADR-004](../docs/adr/004-merchants-favor-planner.md)). The choice is in the URL |
 | `/crafting` | Ways to make gold with the viewer's saved professions: farm everything, farm some, or buy everything ([ADR-009](../docs/adr/009-gold-planner.md)) |
 | `/crafting/recipes` | A profession's recipes with material cost, selling price and margin ([ADR-007](../docs/adr/007-recipes-and-crafting-margins.md)). The choice is in the URL |
+| `/gear/upload/send`, `/gear/upload/<token>` | Take the GearLedger addon's file, from the site's own page and from an agent's one-time link ([ADR-015](../docs/adr/015-gear.md)) |
 | `/api/auth/*` | Better Auth (the Authentik callback is `/api/auth/callback/authentik`) |
 | `/oauth/*`, `/.well-known/*` | The authorization server MCP clients sign in through |
 | `/api/health` | Liveness |
@@ -53,6 +54,12 @@ One MCP server for the whole site at `/mcp` (Streamable HTTP, stateless). Every 
 | `crafting_search_recipes` | Recipes by words, profession and skill, at most 50 |
 | `crafting_margins` | A profession's recipes with cost, selling price and margin, at most 50 a call |
 | `crafting_price_recipe` | One recipe down to where each material comes from |
+| `gear_list_characters` | The caller's own characters: talents, equipment sets, and when each place was last seen, at most 50 ([ADR-015](../docs/adr/015-gear.md)) |
+| `gear_get_spec_gear` | What a character wears in its main and off spec, or in one of the game's equipment sets, slot by slot, and where each piece is now |
+| `gear_list_items` | Everything a character or all of them own, filtered by place, name, slot or category, with counts, places and the specs that use it, at most 50 a call |
+| `gear_save_choices` | Saves which spec is the main one and an equipment set for a spec. Needs the `personal` scope |
+| `gear_create_upload_link` | A one-time link to send the GearLedger file to. Needs the `upload` scope |
+| `gear_get_upload` | What became of the caller's own gear uploads, at most 20 |
 
 All prices are asking prices in copper, not sales. Results built on seed data say `sampleData: true`.
 
