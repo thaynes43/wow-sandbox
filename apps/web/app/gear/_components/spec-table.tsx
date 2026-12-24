@@ -70,6 +70,7 @@ function SpecTable({ character: c, specs }: { character: GearCharacter; specs: K
                     <td role="cell" className={`${td} col-span-2`}>
                       <Piece character={c} piece={same} both />
                     </td>
+                    {/* Off on a phone only: `td` brings sm:table-cell. */}
                     <td role="cell" className={`${td} hidden text-fg-3`}>
                       Same
                     </td>
