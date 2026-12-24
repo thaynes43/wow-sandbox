@@ -83,9 +83,13 @@ test("from the pasted command to its removal", { skip, timeout: 900_000 }, async
   assert.match(out, /set up as "Made-up PC"/);
   assert.deepEqual(shown, [], "no window appears");
 
-  // The game may replace a file while it is being read, whichever way it does that.
+  // Putting another file in the place of an open one works only some of the ways,
+  // so what counts is how short a large file is open.
   const replaced = await paste(`. '${SCRIPT}'; $p = '${join(pc.root, "a.txt")}'; Set-Content $p old; Set-Content "$p.new" new; $open = Open-GameFile $p; cmd.exe /c move /Y "$p.new" "$p"; [IO.File]::WriteAllText("$p.new", 'newer'); try { [IO.File]::Replace("$p.new", $p, "$p.bak"); 'replace: works' } catch { "replace: $($_.Exception.GetBaseException().Message)" }; $open.Dispose(); Get-Content $p`);
   say(`replaced while open: ${replaced.text}`);
+  const open = await paste(`. '${SCRIPT}'; $p = '${join(pc.root, "large.txt")}'; [IO.File]::WriteAllBytes($p, (New-Object byte[] 58000000)); (Measure-Command { [void](Read-GameFile $p) }).TotalMilliseconds`);
+  say(`58 MB are open for ${open.text.trim()} ms`);
+  assert.ok(Number(open.text) < 1500);
 
   const { task, processes } = await look();
   say(JSON.stringify({ task, processes }));

@@ -139,7 +139,7 @@ test("a file the game writes to in the meantime is not sent as it was", { skip }
   const next = join(pc.root, "next.lua");
   writeFileSync(next, gearFile(2));
   // The game writes again while the first state is being read.
-  await pc.setUp(site, `function Read-Packed($path) { Copy-Item '${next}' $path; , (New-Object IO.MemoryStream(, [byte[]](1, 2, 3))) }\nLook; Look`);
+  await pc.setUp(site, `$real = \${function:Read-GameFile}; function Read-GameFile($path) { $copy = & $real $path; Copy-Item '${next}' $path; , $copy }\nLook; Look`);
   assert.deepEqual(bodies(), []);
   await pc.run("Look; Look");
   assert.deepEqual(bodies(), [gearFile(2)]);

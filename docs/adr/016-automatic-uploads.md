@@ -46,10 +46,10 @@ Code and key travel in the `Authorization` header, so they are in no address and
 ### 5. When a file is sent
 
 - **Complete:** two looks half a minute apart see the same date and size, the file begins with the addon's table and ends with its closing brace, and nothing changed while it was read. A file cut off by a crash waits for the next one.
-- **In nobody's way:** it is opened for reading only and in a way that lets the game write, replace or delete it at the same moment.
+- **In nobody's way:** it is opened for reading only and in a way that lets the game write, rename or delete it at the same moment. Windows still refuses to move another file over an open one. So the file is copied to memory in one go and closed, and only then looked at and compressed. How the game writes is not known.
 - **Auction scans: a new time of a full scan.** The addon rewrites 58 MB at every logout. The time of each auction house's last full scan (`LastFullScan`) is what the site tells scans apart by (ADR-008, decision 4). Searching afterwards only takes listings out, so the first upload after a scan is the best one, and no later one is worth sending. A newer scan that broke off is not sent: it would only count as current prices, which come from Blizzard every hour.
 - **Gear:** whenever the file changed, at most every three minutes, so that an evening of `/reload` stays within the 200 uploads a day.
-- It compresses in memory while it reads, asks the site whether it would take a file now, and sends it with a known length.
+- It asks the site whether it would take a file now, and sends it compressed, with a known length.
 - No answer, a busy site, a redirect or anything that is not the site's own answer: again after 2, 4, 8, 16 and then every 30 minutes, an hour when the day's uploads are used up. A file the site fails on four times, or refuses, waits until it changes, a refused scan until there is a new one. A key that is refused ends it for good: it forgets the key, turns its task off and says why in the log.
 
 ### 6. What it keeps on the PC

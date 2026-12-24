@@ -246,8 +246,22 @@ function Test-Link($file) {
 }
 
 function Open-GameFile([string]$path) {
-  # For reading only, and so that the game can write, replace or delete it all the while.
+  # For reading only, and so that the game can write, rename or delete it all the while.
   [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+}
+
+function Read-GameFile([string]$path) {
+  # All of it at once into memory. That takes a moment even for 58 MB, and after
+  # it nothing here can get in the game's way: Windows refuses to put another
+  # file in the place of one that somebody has open.
+  $file = Open-GameFile $path
+  try {
+    $copy = New-Object IO.MemoryStream([int]$file.Length)
+    $file.CopyTo($copy, 1MB)
+  }
+  finally { $file.Dispose() }
+  $copy.Position = 0
+  , $copy
 }
 
 function Test-Complete($stream, [string]$table) {
@@ -277,15 +291,13 @@ function Read-ScanTimes($stream) {
   $times | Sort-Object -Unique
 }
 
-function Read-Packed([string]$path) {
-  # The file, compressed while it is read: 58 MB of scans become about 8 MB.
+function Compress-Copy($copy) {
+  # 58 MB of scans become about 8 MB.
   $packed = New-Object IO.MemoryStream
-  $file = Open-GameFile $path
-  try {
-    $zip = New-Object IO.Compression.GZipStream($packed, [IO.Compression.CompressionMode]::Compress, $true)
-    try { $file.CopyTo($zip, 1MB) } finally { $zip.Dispose() }
-  }
-  finally { $file.Dispose() }
+  $zip = New-Object IO.Compression.GZipStream($packed, [IO.Compression.CompressionMode]::Compress, $true)
+  $copy.Position = 0
+  $copy.CopyTo($zip, 1MB)
+  $zip.Dispose()
   , $packed
 }
 
@@ -310,14 +322,13 @@ function Send-IfNew($settings, $sent, $memory, $file, [bool]$now) {
   $memory.worked = $true
   if (Test-Link $file) { $seen.left = $stamp; Write-Log "$($file.label): there is a link in its place. Left alone."; return }
   if ((New-Object IO.FileInfo($file.path)).Length -gt $file.kind.max) { $seen.left = $stamp; Write-Log "$($file.label): larger than the site takes. Left alone."; return }
+  $copy = Read-GameFile $file.path
+  # Written to in the meantime: the next look takes it from the start.
+  if ((Get-Stamp $file.path) -ne $stamp) { return }
+  if (-not (Test-Complete $copy $file.kind.table)) { $seen.left = $stamp; Write-Log "$($file.label): not complete. Waiting until the game writes it again."; return }
   $scans = @()
-  $stream = Open-GameFile $file.path
-  try {
-    if (-not (Test-Complete $stream $file.kind.table)) { $seen.left = $stamp; Write-Log "$($file.label): not complete. Waiting until the game writes it again."; return }
-    if ($file.kind.name -eq 'auctions') { $scans = @(Read-ScanTimes $stream) }
-  }
-  finally { $stream.Dispose() }
   if ($file.kind.name -eq 'auctions') {
+    $scans = @(Read-ScanTimes $copy)
     $known = if ($last) { "$($last.scans)" -split ' ' } else { @() }
     $new = @($scans | Where-Object { $known -notcontains $_ })
     if ($scans.Count -eq 0 -or ($new.Count -eq 0 -and -not $now)) {
@@ -333,10 +344,7 @@ function Send-IfNew($settings, $sent, $memory, $file, [bool]$now) {
   try { $key = Unprotect-Key $settings.key } catch { Set-Wait $seen; Write-Log "$($file.label): not sent. $Unreadable"; return }
   $answer = Invoke-Site $settings.site 'GET' $file.kind.path $key
   if ($answer.status -eq 200 -and $answer.said_status -eq 'ready') {
-    $body = Read-Packed $file.path
-    # Written to in the meantime: the next look takes it from the start.
-    if ((Get-Stamp $file.path) -ne $stamp) { return }
-    $answer = Invoke-Site $settings.site 'PUT' $file.kind.path $key $body
+    $answer = Invoke-Site $settings.site 'PUT' $file.kind.path $key (Compress-Copy $copy)
   }
 
   if ($answer.status -eq 401 -and $answer.said_error -eq 'bad_key') { return 'stop' }
