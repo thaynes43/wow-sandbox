@@ -185,6 +185,12 @@ describe("tools", () => {
       "favor_list_crates",
       "favor_list_rewards",
       "favor_plan",
+      "gear_create_upload_link",
+      "gear_get_spec_gear",
+      "gear_get_upload",
+      "gear_list_characters",
+      "gear_list_items",
+      "gear_save_choices",
     ]);
     expect(tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name).sort()).toEqual([
       "auctions_create_upload_link",
@@ -192,6 +198,8 @@ describe("tools", () => {
       "auctions_unwatch_item",
       "auctions_watch_item",
       "crafting_set_my_professions",
+      "gear_create_upload_link",
+      "gear_save_choices",
     ]);
   });
 

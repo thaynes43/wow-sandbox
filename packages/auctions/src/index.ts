@@ -11,10 +11,10 @@ export { countPriceDays, getUsualPrices, USUAL_PRICE, type UsualPrice } from "./
 export * from "./item-names.js";
 export * from "./details.js";
 export * from "./item-details.js";
-export type { KnownItem } from "./known-item.js";
+export { slotWord, type KnownItem } from "./known-item.js";
 export * from "./browse/query.js";
 export { getNewestComparison, type Comparison } from "./browse/comparison.js";
-export { listAuctionCategories, type AuctionCategory } from "./browse/categories.js";
+export { listAuctionCategories, listGameCategories, type AuctionCategory } from "./browse/categories.js";
 export { changePercent, RANKING, rankingRule } from "./browse/ranking.js";
 export { costOfBuying, type PurchaseCost } from "./buying.js";
 export * from "./quote.js";

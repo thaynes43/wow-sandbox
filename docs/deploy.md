@@ -11,7 +11,7 @@ One image, `ghcr.io/thaynes43/wowforever`, tagged `main`, `sha-<short>` and, fro
 | `web` | Deployment (default command) | 3000 | `GET /api/health` |
 | `mcp` | Deployment, `workingDir: /app/mcp` | set `PORT=8081` | `GET /healthz` |
 | `migrate` | init container before `web` and `mcp`. Also loads the item lists when they changed (0.4 s, 118 MiB; [ADR-011](adr/011-item-names-from-the-game.md)) | | exits 0 |
-| `purge` | CronJob, hourly. Blizzard data past its expiry, then ended sessions, tokens and unused agent registrations | | exits 0 |
+| `purge` | CronJob, hourly. Blizzard data past its expiry, then ended sessions, tokens and unused agent registrations, then the record of gear uploads older than 30 days | | exits 0 |
 | `feed` | CronJob (see below) | | exits 0; non-zero when a market failed |
 | `seed` | one-off Job, optional (made-up sample data) | | exits 0 |
 | `remove-uploads` | one-off Job when someone's uploads must go (see below) | | exits 0 |
@@ -70,6 +70,12 @@ To remove everything one person uploaded: `workingDir: /app/auctions`, command `
 
 Logs are `[uploads]` lines with ids, counts and reasons. They never carry a link, a name or anything read from a file.
 
+## Gear uploads
+
+Members and their agents also send the GearLedger addon's file, at `/gear/upload/*` ([ADR-015](adr/015-gear.md)). There is nothing to configure, and the path needs less than a scan does: at most 10 MB, usually under 1 MB of plain text. The largest file adds about 20 MB to the `web` process for under a second. A person's gear replaces itself, so the tables do not grow with uploads: about 300 rows per character.
+
+Logs are `[uploads]` lines with `"section":"gear"`, ids, counts and reasons, never a name.
+
 ## Alerts
 
 The `web` role sends alerts to phones and desktops ([ADR-012](adr/012-alerts.md)). There is nothing to configure: it makes its own key pair in the database. It needs outbound https to the push services: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` and `*.notify.windows.com`.
@@ -78,7 +84,7 @@ Two `web` processes can run side by side during a release; each message still go
 
 ## The Blizzard feed
 
-The `feed` role ([ADR-003](adr/003-blizzard-auction-feed.md)) fetches each configured market's auction house from Blizzard and stores a per-item summary that expires within 30 days. It also looks up what items do ([ADR-005](adr/005-item-details.md)), those the favor page shows first, then those the crafting page shows. Run it as a CronJob:
+The `feed` role ([ADR-003](adr/003-blizzard-auction-feed.md)) fetches each configured market's auction house from Blizzard and stores a per-item summary that expires within 30 days. It also looks up what items do ([ADR-005](adr/005-item-details.md)), those the favor page shows first, then those the crafting page shows, then those people own. Run it as a CronJob:
 
 - `workingDir: /app/auctions` (it holds `apps/jobs`; the path stays for the deployed jobs), command `["/sbin/tini","--","node","--import","tsx","src/scripts/feed.ts"]`.
 - `concurrencyPolicy: Forbid` and `activeDeadlineSeconds: 900`; a run takes a few seconds, plus up to ten minutes of paced item lookups.
@@ -86,4 +92,4 @@ The `feed` role ([ADR-003](adr/003-blizzard-auction-feed.md)) fetches each confi
 - Schedule: `25 * * * *`. On 2026-12-22 the houses' `Last-Modified` moved from 19:15:56 to 20:15:56 UTC and did not change at four conditional checks in between, so Blizzard updates hourly at about 16 minutes past the hour. The run comes nine minutes later. A run that finds nothing new costs two conditional requests and writes nothing, so a shift in Blizzard's timing costs at most an hour of delay.
 - Exit codes: 0 when every market was written or unchanged, 1 when one failed (the last good data stays), 2 for configuration errors.
 - After each snapshot it looks for deals ([ADR-010](adr/010-deals-and-watchlist.md)), which takes under a second. If only that fails, the prices are in, the log says `feed.deals_failed`, and the run exits 1.
-- Logs are JSON lines (`feed.snapshot`, `feed.deals`, `feed.unchanged`, `feed.failed`, `feed.ratio_override`, `feed.bad_last_modified`, `feed.names`, `feed.multi_bonus`, `feed.done` with `peakRssMiB`) and never carry the key or the token. `feed.names` counts the items looked up, with `stoppedBy` when it ended early (`time` is normal in the first runs). `feed.ratio_override` means a lasting drop in listings was accepted (ADR-003 decision 11).
+- Logs are JSON lines (`feed.snapshot`, `feed.deals`, `feed.unchanged`, `feed.failed`, `feed.ratio_override`, `feed.bad_last_modified`, `feed.names`, `feed.multi_bonus`, `feed.done` with `peakRssMiB`) and never carry the key or the token. `feed.names` counts the items looked up, with `stoppedBy` when it ended early (`time` is normal in the first runs). It also looks up the items people own; `feed.gear_items_failed` means that it could not read which ones, and only that is missing from the run. `feed.ratio_override` means a lasting drop in listings was accepted (ADR-003 decision 11).

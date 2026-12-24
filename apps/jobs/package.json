@@ -15,6 +15,7 @@
     "@wow/crafting": "workspace:*",
     "@wow/db": "workspace:*",
     "@wow/favor": "workspace:*",
+    "@wow/gear": "workspace:*",
     "@wow/oauth": "workspace:*",
     "tsx": "4.23.15"
   },

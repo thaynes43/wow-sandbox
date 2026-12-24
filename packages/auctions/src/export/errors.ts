@@ -1,16 +1,14 @@
-// Why an export was not stored. `code` goes to the log and the upload's row;
-// `message` is shown to the uploader. Neither ever carries anything read from
-// the file except its format version.
+import { FileRefused } from "@wow/uploads";
+
+// Why an export was not stored: the shared FileRefused with this section's own
+// codes, beside those of the shared reader ("empty", "zip", "too_large",
+// "broken", "cut_short", "too_deep").
 
 export type RefusalCode =
   | "empty"
-  | "zip"
-  | "too_large"
   | "wrong_file"
   | "wrong_version"
   | "broken"
-  | "cut_short"
-  | "too_deep"
   | "too_many_listings"
   | "bad_listings"
   | "no_full_scan"
@@ -20,21 +18,12 @@ export type RefusalCode =
   | "neutral_house"
   | "old_partial";
 
-export class ExportRefused extends Error {
-  constructor(
-    readonly code: RefusalCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = "ExportRefused";
-  }
-}
+export const ExportRefused: new (code: RefusalCode, message: string) => FileRefused = FileRefused;
+export type ExportRefused = FileRefused;
 
 /** The file's prices don't look like the chosen market's. Not stored. */
-export class ExportHeld extends Error {
-  readonly code = "market_mismatch";
+export class ExportHeld extends FileRefused {
   constructor(message: string) {
-    super(message);
-    this.name = "ExportHeld";
+    super("market_mismatch", message, "held");
   }
 }

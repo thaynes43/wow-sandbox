@@ -52,6 +52,12 @@ const VALID: Record<string, Record<string, unknown>> = {
   crafting_set_my_professions: { professions: [{ profession: "Mining", skill: 5 }] },
   favor_list_crates: {},
   favor_list_rewards: {},
+  gear_create_upload_link: {},
+  gear_get_spec_gear: {},
+  gear_get_upload: {},
+  gear_list_characters: {},
+  gear_list_items: {},
+  gear_save_choices: { mainSpec: "primary" },
   favor_plan: { rewards: [{ itemId: 251366, quantity: 1 }], owned: [{ itemId: 2841, quantity: 30 }] },
 };
 
@@ -61,7 +67,7 @@ it("every tool refuses a name it does not have, and does nothing", async () => {
     const error = await refused(name, { ...args, colour: "red" });
     expect(error, name).toMatchObject({ reason: "invalid_input", fields: ["colour"], message: expect.stringMatching(new RegExp(`^Invalid arguments for ${name}\\. colour: no such argument, (only .*market.*|only .*\\w|there are none)\\.$`)) });
   }
-  expect((await mcp.pg.db.execute("SELECT 1 FROM crafting.professions UNION ALL SELECT 1 FROM auctions.uploads UNION ALL SELECT 1 FROM auctions.watches")).rows).toHaveLength(0);
+  expect((await mcp.pg.db.execute("SELECT 1 FROM crafting.professions UNION ALL SELECT 1 FROM auctions.uploads UNION ALL SELECT 1 FROM auctions.watches UNION ALL SELECT 1 FROM gear.uploads")).rows).toHaveLength(0);
 });
 
 it("every tool still takes the names it has", async () => {

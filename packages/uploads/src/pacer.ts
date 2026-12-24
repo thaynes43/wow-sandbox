@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 
 // The web process serves everyone's pages on the one thread that also reads
-// exports. Reading is cut into short slices with a turn of the event loop
+// uploads. Reading is cut into short slices with a turn of the event loop
 // between them, so a page waits milliseconds, not seconds. Only work counts:
 // time spent waiting for the network does not.
 

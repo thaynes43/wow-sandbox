@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ExportRefused } from "./errors.js";
+import { FileRefused } from "./errors.js";
 import { LuaReader, type Key, type StringUse, type Value } from "./lua-reader.js";
 
 type Tree = { [key: string]: Tree | Value };
@@ -34,7 +34,7 @@ function refusal(text: string, shape: "assignments" | "return" = "assignments"):
   try {
     read(text, { shape });
   } catch (error) {
-    if (error instanceof ExportRefused) return error.code;
+    if (error instanceof FileRefused) return error.code;
     throw error;
   }
   return "accepted";

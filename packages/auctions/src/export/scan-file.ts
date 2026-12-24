@@ -1,6 +1,6 @@
+import { LuaReader, readItemString, type Key, type LuaEvents, type StringUse, type Value } from "@wow/uploads";
 import { ExportRefused } from "./errors.js";
 import { EXPORT_LIMITS, EXPORT_VERSION } from "./limits.js";
-import { LuaReader, type Key, type LuaEvents, type StringUse, type Value } from "./lua-reader.js";
 
 // Reads Auc-ScanData.lua as it arrives:
 //
@@ -31,7 +31,6 @@ const LAST_FIELD = 27;
 /** Set by the addon on a listing the last complete scan did not see. */
 const FLAG_UNSEEN = 2;
 
-const MAX_ID = 2_147_483_647;
 const MAX_COUNT = 1_000_000;
 const MAX_COPPER = 1e13;
 
@@ -129,24 +128,11 @@ interface LinkInfo {
   bonusIds: number[];
 }
 
-// item:<id>:<enchant>:<4 gems>:<suffix>:<unique>:<level>:<spec>:<modifiers mask>:<context>:<n>:<n bonus ids>:…
-const LINK_SHAPE = /\|Hitem:(\d{1,10})((?::-?\d*)*)(?::[^|]*)?\|h/;
+const LINK_SHAPE = /\|H(item:[^|]*)\|h/;
 
 export function readItemLink(link: string): LinkInfo | null {
-  const match = LINK_SHAPE.exec(link);
-  if (!match) return null;
-  const itemId = Number(match[1]);
-  if (itemId < 1 || itemId > MAX_ID) return null;
-  const parts = match[2]!.split(":"); // parts[0] is "", parts[k] is field k after the id
-  const count = Number(parts[12] || 0);
-  if (!Number.isInteger(count) || count < 0 || count > 32) return null;
-  const bonusIds: number[] = [];
-  for (let i = 0; i < count; i++) {
-    const id = Number(parts[13 + i] || 0);
-    if (!Number.isInteger(id) || id < 1 || id > MAX_ID) return null;
-    bonusIds.push(id);
-  }
-  return { itemId, bonusIds };
+  const item = readItemString(LINK_SHAPE.exec(link)?.[1] ?? "");
+  return item && { itemId: item.itemId, bonusIds: item.bonusIds };
 }
 
 /** Turns row values into a listing. Shared by packed and unpacked pictures. */

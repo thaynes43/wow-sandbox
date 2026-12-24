@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { send, serve, startStrictProxy, zeros, type Running } from "../../../test/http";
+import { send, serve, startStrictProxy, zeros, type Running } from "../../test/http";
 import { answerWhenSent, PATIENCE, type Patience } from "./answer-when-sent";
 
 // The wait before an answer, over real HTTP and behind a proxy that loses every

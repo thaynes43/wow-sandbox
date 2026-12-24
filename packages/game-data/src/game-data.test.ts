@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { parseReference } from "@wow/db/reference";
 import { readAttItems } from "./att-items.js";
 import { parseCsv } from "./csv.js";
-import { formatFiles, ITEMS_TABLE, readItems, SUFFIXES_TABLE } from "./files.js";
+import { buildEnchants, type EnchantTables } from "./enchants.js";
+import { ENCHANTS_TABLE, formatEnchants, formatFiles, ITEMS_TABLE, readItems, SUFFIXES_TABLE } from "./files.js";
 import { buildGameItems, type ItemTables } from "./items.js";
-import { compareItems, itemReport } from "./report.js";
+import { compareItems, enchantReport, itemReport } from "./report.js";
 
 // The item import on small made-up tables in the shape of the real ones.
 
@@ -125,6 +126,43 @@ describe("the item list", () => {
     const suffix = tables();
     suffix.ItemBonus.push(bonus(7001, "51"));
     expect(() => build(suffix)).toThrow(/Bonus 7001 has two names/);
+  });
+});
+
+describe("the enchant list", () => {
+  const enchant = (ID: number, Name_lang: string, ...points: number[]) =>
+    ({ ID: `${ID}`, Name_lang, EffectPointsMin_0: `${points[0] ?? 0}`, EffectPointsMin_1: `${points[1] ?? 0}`, EffectPointsMin_2: `${points[2] ?? 0}` });
+  const effect = (SpellID: number, EffectIndex: number, EffectBasePointsF: number, DifficultyID = 0, Variance = 0) =>
+    ({ SpellID: `${SpellID}`, EffectIndex: `${EffectIndex}`, EffectBasePointsF: `${EffectBasePointsF}`, DifficultyID: `${DifficultyID}`, Variance: `${Variance}` });
+  const spells: EnchantTables["SpellEffect"] = [effect(50, 0, 15), effect(50, 2, 1), effect(50, 0, 99, 4), effect(51, 0, 7, 0, 0.5)];
+  const names = (...rows: ReturnType<typeof enchant>[]) => buildEnchants({ SpellItemEnchantment: rows, SpellEffect: spells });
+
+  it("fills in the numbers the game leaves open", () => {
+    const { enchants } = names(enchant(9, "Test  Edge"), enchant(3, "Armor +$k1", 40), enchant(4, "Oomph +$k2 and Armor +$k1", 24, 3), enchant(5, "Zap +$50M1 and +$50s3% Luck"));
+    expect(enchants).toEqual([
+      { id: 3, name: "Armor +40" },
+      { id: 4, name: "Oomph +3 and Armor +24" },
+      { id: 5, name: "Zap +15 and +1% Luck" },
+      { id: 9, name: "Test Edge" },
+    ]);
+  });
+
+  it("leaves out a name with a number nobody knows, and says so", () => {
+    const built = names(enchant(1, "Fine"), enchant(2, "+$i Oomph"), enchant(3, "+$k1 HP"), enchant(4, "+$51M1 Range"), enchant(5, "$@spelldesc50"), enchant(6, ""));
+    expect(built.enchants).toEqual([{ id: 1, name: "Fine" }]);
+    expect(built.unreadable.map((e) => e.id)).toEqual([2, 3, 4, 5]);
+    expect(enchantReport(built)).toContain("1 named.\n\n### Left out, because a number in the name is missing: 4\n- +$i Oomph (2)");
+  });
+
+  it("stops when the table looks different", () => {
+    expect(() => names()).toThrow(/no enchant/);
+    expect(() => buildEnchants({ SpellItemEnchantment: [{ ID: "1" }], SpellEffect: [] })).toThrow(/Name_lang/);
+  });
+
+  it("is a file of its own", () => {
+    const files = formatEnchants(names(enchant(1, "Fine")).enchants, sources);
+    expect(files[ENCHANTS_TABLE]).toContain("Forever build 1.60.1.1 of 2026-12-18");
+    expect(parseReference(files[ENCHANTS_TABLE]!)).toEqual({ columns: ["enchant_id", "name"], rows: [["1", "Fine"]] });
   });
 });
 

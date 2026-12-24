@@ -13,10 +13,10 @@ export function ok(body: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(body) }] };
 }
 
-/** What a connection without the `personal` scope is told when a tool would change the person's own data. */
-export const noPersonalScope = (page: string): Problem => ({
+/** What a connection without the `personal` scope is told when a tool would change the person's own data. `page` is where they can do it themselves. */
+export const noPersonalScope = (page: string | null, what = "your watchlist or professions"): Problem => ({
   reason: "not_allowed",
-  message: `This connection may not change your watchlist or professions. Do it at ${siteUrl()}${page}, or disconnect this site in your agent, connect it again and allow it on the consent screen.`,
+  message: `This connection may not change ${what}. ${page === null ? "To allow it," : `Do it at ${siteUrl()}${page}, or`} disconnect this site in your agent, connect it again and allow it on the consent screen.`,
 });
 
 export const NOT_SIGNED_IN: Problem = { reason: "not_allowed", message: "Not signed in." };

@@ -1,3 +1,4 @@
+import type { GameEnchants } from "./enchants.js";
 import type { Disagreement, GameItem, GameItems } from "./items.js";
 
 // What an item import changed, as Markdown for the pull request.
@@ -44,6 +45,10 @@ export function itemReport(before: readonly GameItem[] | null, { items, categori
   }
   lines.push(...disagreementLines(disagreements));
   return lines.join("\n");
+}
+
+export function enchantReport({ enchants, unreadable }: GameEnchants): string {
+  return [`\n## Enchants\n${enchants.length} named.`, ...list("Left out, because a number in the name is missing", unreadable.map((e) => `${e.name} (${e.id})`))].join("\n");
 }
 
 function disagreementLines(all: Disagreement[]): string[] {

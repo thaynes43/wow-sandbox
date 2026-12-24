@@ -18,8 +18,10 @@
     "@wow/crafting": "workspace:*",
     "@wow/db": "workspace:*",
     "@wow/favor": "workspace:*",
+    "@wow/gear": "workspace:*",
     "@wow/oauth": "workspace:*",
     "@wow/site": "workspace:*",
+    "@wow/uploads": "workspace:*",
     "express": "5.2.1",
     "tsx": "4.23.15",
     "zod": "4.6.7"
