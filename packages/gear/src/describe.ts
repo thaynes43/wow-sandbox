@@ -12,6 +12,8 @@ export interface Copy {
   enchantId: number | null;
   gemIds: number[];
   bonusIds: number[];
+  /** False when only the item is known: it may well have an enchant or a suffix. */
+  linkKnown: boolean;
 }
 
 export interface Named {
@@ -24,6 +26,8 @@ export interface GearItem extends ItemFacts {
   /** "of the Eagle", or null. */
   suffix: string | null;
   bonusIds: number[];
+  /** False when only the item is known, not its enchant, gems and suffix. */
+  linkKnown: boolean;
   itemLevel: number | null;
   /** Blizzard's code for where it is worn: "FINGER". */
   slotCode: string | null;
@@ -38,6 +42,7 @@ export const toCopy = (row: Record<string, unknown>): Copy => ({
   enchantId: row.enchant_id === null ? null : Number(row.enchant_id),
   gemIds: row.gem_ids as number[],
   bonusIds: row.bonus_ids as number[],
+  linkKnown: row.link_known === true,
 });
 
 /** The same for two copies nobody could tell apart by their links. */
@@ -66,6 +71,7 @@ export async function describeItems(db: Database, copies: readonly Copy[]): Prom
       ...toItemFacts(row),
       suffix: c.bonusIds.map((id) => suffixes.get(id)).find((name) => name !== undefined) ?? null,
       bonusIds: c.bonusIds,
+      linkKnown: c.linkKnown,
       itemLevel: level,
       slotCode: typeof row.slot === "string" && row.slot !== "NON_EQUIP" ? row.slot : null,
       enchant: c.enchantId === null ? null : { id: c.enchantId, name: enchantName.get(c.enchantId) ?? null },

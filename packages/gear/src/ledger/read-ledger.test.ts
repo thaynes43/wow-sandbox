@@ -44,14 +44,14 @@ describe("a gear file", () => {
       ["bank", 0, at - 48 * HOUR, 2],
       ["sets", 0, at, 4],
     ]);
-    const mace = { itemId: 12781, enchantId: 1900, gemIds: [], bonusIds: [], container: 0, slot: 16, count: 1, found: true };
+    const mace = { itemId: 12781, enchantId: 1900, gemIds: [], bonusIds: [], container: 0, slot: 16, count: 1, linkKnown: true };
     expect(c!.parts[2]!.items).toContainEqual({ ...mace, bound: null });
     expect(c!.parts[3]!.containers).toEqual([{ id: 0, slots: 16 }, { id: 1, slots: 16 }]);
     expect(c!.parts[3]!.items).toContainEqual(expect.objectContaining({ itemId: 14046, container: 1, slot: 0 }));
     expect(c!.parts[3]!.items).toContainEqual(expect.objectContaining({ itemId: 14047, container: 0, slot: 5, count: 20, bound: false }));
     expect(c!.parts[5]!.sets).toEqual([{ id: 0, name: "Tank", ignored: [4, 19] }]);
     // In the set, but the game could not find it: only its id is known.
-    expect(c!.parts[5]!.items).toContainEqual({ itemId: 274418, enchantId: null, gemIds: [], bonusIds: [], container: 0, slot: 17, count: 1, bound: null, found: false });
+    expect(c!.parts[5]!.items).toContainEqual({ itemId: 274418, enchantId: null, gemIds: [], bonusIds: [], container: 0, slot: 17, count: 1, bound: null, linkKnown: false });
     expect(ledger.accountBank).toMatchObject({ kind: "account_bank", at: at - 48 * HOUR, items: [{ container: 15, slot: 1, count: 200 }] });
   });
 
@@ -68,6 +68,29 @@ describe("a gear file", () => {
     expect((await one({ bags: { at, containers: {} } })).part("bank")).toBeUndefined();
     expect((await one({ bank: { at, containers: {} } })).part("bank")).toMatchObject({ at, items: [], containers: [] });
     expect((await one({ specs: { 1: { trees: [["Holy", 1]] }, 2: {} } })).character).toMatchObject({ trees: { 1: [{ name: "Holy", points: 1 }] }, parts: [] });
+  });
+
+  it("reads lists with and without keys, and gaps in them, as the game writes either", async () => {
+    const at = NOW - HOUR;
+    const links = (list: string) => `GearLedgerDB = {
+      ["format"] = 1,
+      ["characters"] = { ["${FAKE_GUID}"] = { ["seenAt"] = ${at},
+        ["specs"] = { { ["trees"] = { { ["name"] = "Holy", ["points"] = 3 }, nil, { ["name"] = "Protection", ["points"] = 4 } } }, { ["wornAt"] = ${at}, ["worn"] = { ${list} } } },
+        ["equipped"] = { ["at"] = ${at}, ["items"] = { nil, nil, "item:900003::::::::60:::::", [16] = "item:900016" } },
+        ["bags"] = { ["at"] = ${at}, ["containers"] = { { ["slots"] = 4, ["items"] = { nil, { ["link"] = "item:900022::::::::60:::::" } } }, [0] = { ["slots"] = 16, ["items"] = {} } } },
+        ["sets"] = { ["at"] = ${at}, ["list"] = { [1] = { ["id"] = 7, ["name"] = "Tank", ["items"] = { { ["id"] = 900001 } } } } } } } }`;
+    const plain = await read(links(`"item:900001::::::::60:::::", nil, "item:900003::::::::60:::::"`));
+    expect(plain).toEqual(await read(links(`[3] = "item:900003::::::::60:::::", [1] = "item:900001::::::::60:::::"`)).then((l) => ({ ...l, characters: l.characters.map((c) => ({ ...c, parts: c.parts.map((p) => ({ ...p, items: p.items.toSorted((a, b) => a.container - b.container || a.slot - b.slot) })) })) })));
+    expect(plain.skipped).toBe(0);
+    const [c] = plain.characters;
+    expect(c!.trees).toEqual({ 1: [{ name: "Holy", points: 3 }, { name: "Protection", points: 4 }] });
+    expect(c!.parts.map((p) => [p.kind, p.group, p.items.map((i) => [i.container, i.slot, i.itemId, i.linkKnown])])).toEqual([
+      ["worn", 2, [[0, 1, 900_001, true], [0, 3, 900_003, true]]],
+      // An item the game never loaded is its id and nothing more.
+      ["equipped", 0, [[0, 3, 900_003, true], [0, 16, 900_016, false]]],
+      ["bags", 0, [[1, 2, 900_022, true]]],
+      ["sets", 0, [[7, 1, 900_001, false]]],
+    ]);
   });
 
   it("counts a time ahead of the clock as now", async () => {
@@ -129,7 +152,7 @@ describe("a file that is refused", () => {
   it("is another addon's, and the reason says which file to take", async () => {
     for (const text of ["AuctionatorDB = {}", "GearLedgerSettings = {}", "GearLedgerDB = {}\nGearLedgerDB = {}"]) {
       const { code: why, message } = await refusal(() => read(text));
-      expect([why, message]).toEqual(["wrong_file", expect.stringMatching(/not the GearLedger addon's file\. Choose GearLedger\.lua in WTF\/Account/)]);
+      expect([why, message]).toEqual(["wrong_file", expect.stringMatching(/not the GearLedger addon's file\. Choose GearLedger\.lua in _forever_\/WTF\/Account/)]);
     }
     expect(await refusal(() => read(`AucScanData = { ["Version"] = 1.4 }`))).toEqual({ code: "wrong_file", message: expect.stringMatching(/Auctioneer scan, which goes to the auction upload/) });
     expect(await code("PK\u0003\u0004zipzip")).toBe("zip");

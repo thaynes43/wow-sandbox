@@ -117,8 +117,9 @@ CREATE TABLE gear.items (
   count     integer NOT NULL DEFAULT 1 CHECK (count > 0),
   -- NULL where the addon does not say: only bags and banks do.
   bound     boolean,
-  -- False for an item of a set that the game could not find.
-  found     boolean NOT NULL DEFAULT true,
+  -- False when only the item is known, not its enchant, gems and suffix: the
+  -- game had not loaded it, or could not find it for a set.
+  link_known boolean NOT NULL DEFAULT true,
   PRIMARY KEY (part_id, container, slot)
 );
 

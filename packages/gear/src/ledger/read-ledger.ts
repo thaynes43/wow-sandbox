@@ -19,8 +19,8 @@ export interface LedgerItem extends ItemString {
   count: number;
   /** Null where the addon does not say. */
   bound: boolean | null;
-  /** False for an item of a set that the game could not find. */
-  found: boolean;
+  /** False when only the item is known, not its enchant, gems and suffix: the game had not loaded it, or could not find it for a set. */
+  linkKnown: boolean;
 }
 
 export interface LedgerSet {
@@ -156,7 +156,7 @@ const SHAPE: Shape = {
 
 export const LEDGER_FILE = "GearLedger.lua";
 const VARIABLE = "GearLedgerDB";
-const WHERE = `Choose ${LEDGER_FILE} in WTF/Account/<account>/SavedVariables in the game folder.`;
+const WHERE = `Choose ${LEDGER_FILE} in _forever_/WTF/Account/<account>/SavedVariables.`;
 const wrongFile = (name?: string) =>
   new FileRefused(
     "wrong_file",
@@ -371,7 +371,7 @@ class Interpreter {
           const link = entry.get("link");
           const itemId = whole(entry.get("id"), 1, MAX_ID);
           if (link !== undefined || itemId === null) return this.item(link, { container: id, slot }) ?? [];
-          return this.count({ itemId, enchantId: null, gemIds: [], bonusIds: [], container: id, slot, count: 1, bound: null, found: false });
+          return this.count({ itemId, enchantId: null, gemIds: [], bonusIds: [], container: id, slot, count: 1, bound: null, linkKnown: false });
         });
       });
     return this.part("sets", part!.get("at"), { items, sets })[0] ?? null;
@@ -380,7 +380,9 @@ class Interpreter {
   private item(link: unknown, at: { container: number; slot: number; count?: number | null; bound?: boolean }): LedgerItem | null {
     const item = typeof link === "string" ? readItemString(link) : null;
     if (!item || at.count === null) return this.skip();
-    return this.count({ ...item, container: at.container, slot: at.slot, count: at.count ?? 1, bound: at.bound ?? null, found: true });
+    // The addon writes an item the game never loaded as its id alone.
+    const linkKnown = !/^item:\d+$/.test(link as string);
+    return this.count({ ...item, container: at.container, slot: at.slot, count: at.count ?? 1, bound: at.bound ?? null, linkKnown });
   }
 
   private count(item: LedgerItem): LedgerItem {

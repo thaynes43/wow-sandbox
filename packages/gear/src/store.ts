@@ -162,14 +162,14 @@ async function storeParts(tx: Tx, userId: string, parts: OwnedPart[]): Promise<{
       bonus_ids: `{${i.bonusIds.join(",")}}`,
       count: i.count,
       bound: i.bound,
-      found: i.found,
+      link_known: i.linkKnown,
     })),
   );
   for (let i = 0; i < items.length; i += ROWS_PER_INSERT) {
     await tx.execute(sql`
-      INSERT INTO gear.items (part_id, container, slot, item_id, enchant_id, gem_ids, bonus_ids, count, bound, found)
-      SELECT r.part_id, r.container, r.slot, r.item_id, r.enchant_id, r.gem_ids::int[], r.bonus_ids::int[], r.count, r.bound, r.found
-        FROM ${rowsOf(items.slice(i, i + ROWS_PER_INSERT), sql`part_id bigint, container int, slot smallint, item_id int, enchant_id int, gem_ids text, bonus_ids text, count int, bound boolean, found boolean`)}`);
+      INSERT INTO gear.items (part_id, container, slot, item_id, enchant_id, gem_ids, bonus_ids, count, bound, link_known)
+      SELECT r.part_id, r.container, r.slot, r.item_id, r.enchant_id, r.gem_ids::int[], r.bonus_ids::int[], r.count, r.bound, r.link_known
+        FROM ${rowsOf(items.slice(i, i + ROWS_PER_INSERT), sql`part_id bigint, container int, slot smallint, item_id int, enchant_id int, gem_ids text, bonus_ids text, count int, bound boolean, link_known boolean`)}`);
   }
   const containers = newer.flatMap(({ id, part }) => part.containers.map((c) => ({ part_id: id, container: c.id, slots: c.slots })));
   if (containers.length > 0) {

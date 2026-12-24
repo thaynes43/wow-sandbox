@@ -70,7 +70,7 @@ export async function listOwnedItems(
          WHERE o.user_id = ${userId} ${filters.place ? sql`AND o.place = ${filters.place}` : sql``}
            AND (o.character_id = ANY(${sql.param(characters.map((c) => c.id))}::uuid[]) OR o.account_id = ANY(${sql.param(characters.map((c) => c.accountId))}::uuid[]))
       ), kinds AS (
-        SELECT item_id, enchant_id, gem_ids, bonus_ids, sum(count)::bigint AS count FROM mine GROUP BY 1, 2, 3, 4
+        SELECT item_id, enchant_id, gem_ids, bonus_ids, sum(count)::bigint AS count, bool_and(link_known) AS link_known FROM mine GROUP BY 1, 2, 3, 4
       ), named AS (
         SELECT k.*, ${itemFact.name} AS name, ${itemFact.quality} AS quality, ${itemFact.classId} AS class_id, ${itemFact.subclassId} AS subclass_id,
                ${itemFact.slot} AS worn_in, ${itemFact.itemLevel} AS item_level, (${suffixOf(sql`k.bonus_ids`)}) AS suffix
@@ -81,7 +81,7 @@ export async function listOwnedItems(
         SELECT row_number() OVER (ORDER BY quality DESC NULLS LAST, item_level DESC NULLS LAST, lower(name) NULLS LAST, item_id, enchant_id NULLS FIRST, gem_ids, bonus_ids) AS n, matching.*
           FROM matching ORDER BY n LIMIT ${size} OFFSET (least(${page}::int, (SELECT pages FROM pages)) - 1) * ${size}
       )
-      SELECT pages.total, pages.pages, page.item_id, page.enchant_id, page.gem_ids, page.bonus_ids, page.count,
+      SELECT pages.total, pages.pages, page.item_id, page.enchant_id, page.gem_ids, page.bonus_ids, page.link_known, page.count,
              (SELECT json_agg(w) FROM (
                 SELECT m.character_id, m.place, m.bound, m.as_bag, sum(m.count)::bigint AS count,
                        array_agg(DISTINCT m.container ORDER BY m.container) AS containers, array_agg(DISTINCT m.slot ORDER BY m.slot) AS slots

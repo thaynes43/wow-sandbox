@@ -6,8 +6,8 @@ import { containerName, EQUIPMENT_SLOTS, FITS, slotName, type Place } from "./sl
 
 type Piece = Parameters<typeof matchPieces>[0][number];
 type Owned = Parameters<typeof matchPieces>[1][number];
-const link = { enchantId: null, gemIds: [], bonusIds: [] };
-const piece = (slot: number, itemId: number, over: Partial<Piece> = {}): Piece => ({ slot, itemId, ...link, found: true, ...over });
+const link = { enchantId: null, gemIds: [], bonusIds: [], linkKnown: true };
+const piece = (slot: number, itemId: number, over: Partial<Piece> = {}): Piece => ({ slot, itemId, ...link, ...over });
 const copy = (place: Place, itemId: number, over: Partial<Owned> = {}): Owned => ({ place, itemId, ...link, container: 0, slot: 1, characterId: "c", accountId: null, ...over });
 const places = (pieces: Piece[], copies: Owned[]) => matchPieces(pieces, copies).map(({ copy: c }) => (c ? `${c.place}${c.enchantId ? "+" : ""}` : null));
 
@@ -33,9 +33,10 @@ describe("the copy that is a piece", () => {
     expect(matchPieces([piece(11, 5), piece(12, 5)], pair).map(({ copy: c }) => c!.slot)).toEqual([11, 12]);
   });
 
-  it("is found by its id when the game could not find it, after those that are sure", () => {
-    const pieces = [piece(16, 5, { found: false }), piece(17, 5, { enchantId: 9 })];
+  it("is found by the item alone where the game said no more, after those that are sure", () => {
+    const pieces = [piece(16, 5, { linkKnown: false }), piece(17, 5, { enchantId: 9 })];
     expect(places(pieces, [copy("bags", 5, { enchantId: 9 }), copy("bank", 5, { enchantId: 7 })])).toEqual(["bank+", "bags+"]);
+    expect(places([piece(16, 5, { enchantId: 9, bonusIds: [1] })], [copy("bank", 5, { linkKnown: false })])).toEqual(["bank"]);
   });
 });
 

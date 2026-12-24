@@ -190,7 +190,7 @@ describe("what nobody has looked into", () => {
     expect(before.places.bank).toEqual({ seen: false, note: expect.stringMatching(/never open while the addon was on.*does not mean that it is empty/) });
     expect(before.note).toBe("Never seen: worn gear, bank, account bank. Anything there is missing from this list.");
     expect(await why("gear_list_items", { place: "bank" })).toMatchObject({ reason: "no_data", fields: ["place"], message: expect.stringMatching(/never open.*Open it in the game, log out, and upload/) });
-    expect((await ask("gear_get_spec_gear")).mainSpec.gear).toEqual({ seen: false, note: expect.stringMatching(/never played while the addon was on/) });
+    expect((await ask("gear_get_spec_gear")).mainSpec.gear).toEqual({ seen: false, note: expect.stringMatching(/No gear is on record for this spec yet.*place "equipped"/) });
 
     await send({ characters: [{ ...bagsOnly, bank: { at: NOW - HOUR, containers: { 6: { slots: 98 } } } }] });
     const after = await ask("gear_list_items", { place: "bank" });
@@ -211,7 +211,7 @@ describe("what nobody has looked into", () => {
     expect(answer.mainSpec.gear.slots[0]).toMatchObject({ name: "Enriched Thorium Helm", now: null });
     expect(answer.places.bank).toMatchObject({ seen: false });
     const lost = (await ask("gear_get_spec_gear", { equipmentSet: "Lost" })).equipmentSet.slots[0];
-    expect(lost).toMatchObject({ now: null, note: expect.stringMatching(/could not find this item/) });
+    expect(lost).toMatchObject({ now: null, note: expect.stringMatching(/only the item itself/) });
   });
 });
 
@@ -221,12 +221,13 @@ describe("several characters", () => {
     send({
       characters: [
         character({ name: "Madeup", surname: "One", level: 60, bank: bank(14047) }),
-        character({ guid: B, name: "Madeup", surname: "Two", level: 12, class: "MAGE", seenAt: NOW - 60, bank: bank(14047) }),
+        character({ guid: B, name: "Madeup", surname: "Two", level: 12, class: "MAGE", race: "NightElf", seenAt: NOW - 60, bank: bank(14047) }),
       ],
     }),
   );
 
   it("mean the one played last unless one is named, and the answer says which", async () => {
+    expect((await ask("gear_list_characters")).characters.map((c: Json) => [c.name, c.race])).toEqual([["Madeup Two", "Night Elf"], ["Madeup One", "Human"]]);
     expect(await ask("gear_list_items")).toMatchObject({ character: "Madeup Two" });
     expect(await ask("gear_list_items", { character: "madeup one" })).toMatchObject({ character: "Madeup One" });
     const { characterId } = await ask("gear_get_spec_gear", { character: "Madeup One" });

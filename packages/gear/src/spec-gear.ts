@@ -17,8 +17,6 @@ export interface GearPiece {
   /** The game's equipment slot. */
   slot: number;
   item: GearItem;
-  /** False when neither the game nor the site found it: then only the item is known, not its enchant or suffix. */
-  linkKnown: boolean;
   /** Where the site last saw it, or null when it is in no place that was seen. */
   where: Whereabouts | null;
 }
@@ -48,7 +46,6 @@ interface Source {
 
 interface Piece extends Copy {
   slot: number;
-  found: boolean;
 }
 
 interface OwnedCopy extends Copy, Whereabouts {
@@ -98,14 +95,14 @@ async function specSources(db: Database, userId: string, characters: readonly Ge
 async function matchSources(db: Database, userId: string, sources: readonly Source[]): Promise<Matched> {
   if (sources.length === 0) return new Map();
   const rows = await db.execute(sql`
-    SELECT i.part_id, i.container, i.slot, i.item_id, i.enchant_id, i.gem_ids, i.bonus_ids, i.found
+    SELECT i.part_id, i.container, i.slot, i.item_id, i.enchant_id, i.gem_ids, i.bonus_ids, i.link_known
       FROM gear.items i
       JOIN unnest(${sql.param(sources.map((s) => s.partId))}::bigint[], ${sql.param(sources.map((s) => s.container))}::int[]) AS w (part_id, container)
         ON w.part_id = i.part_id AND w.container = i.container`);
   const itemIds = [...new Set(rows.rows.map((r) => Number(r.item_id)))];
   const characters = [...new Set(sources.map((s) => s.character))];
   const owned = await db.execute(sql`
-    SELECT o.character_id, o.account_id, o.place, o.container, o.slot, o.item_id, o.enchant_id, o.gem_ids, o.bonus_ids
+    SELECT o.character_id, o.account_id, o.place, o.container, o.slot, o.item_id, o.enchant_id, o.gem_ids, o.bonus_ids, o.link_known
       FROM gear.owned_items o
      WHERE o.user_id = ${userId} AND o.item_id = ANY(${sql.param(itemIds)}::int[])
        AND (o.character_id = ANY(${sql.param(characters.map((c) => c.id))}::uuid[]) OR o.account_id = ANY(${sql.param(characters.map((c) => c.accountId))}::uuid[]))`);
@@ -121,7 +118,7 @@ async function matchSources(db: Database, userId: string, sources: readonly Sour
     sources.map((source) => {
       const pieces = rows.rows
         .filter((r) => Number(r.part_id) === source.partId && Number(r.container) === source.container)
-        .map((r): Piece => ({ ...toCopy(r), slot: Number(r.slot), found: r.found === true }));
+        .map((r): Piece => ({ ...toCopy(r), slot: Number(r.slot) }));
       const { id, accountId } = source.character;
       return [source, matchPieces(pieces, copies.filter((c) => c.characterId === id || c.accountId === accountId))];
     }),
@@ -130,17 +127,17 @@ async function matchSources(db: Database, userId: string, sources: readonly Sour
 
 /**
  * Finds the owned copy that is each piece. The same link is best. An item that
- * was enchanted anew since still is that item, and one the game could not find
- * is known by its id alone. No copy is two pieces: a pair of rings is two.
+ * was enchanted anew since still is that item, and where one of the two is
+ * known by its id alone, that has to do. No copy is two pieces: a pair of rings is two.
  */
 export function matchPieces(pieces: readonly Piece[], copies: readonly OwnedCopy[]): { piece: Piece; copy: OwnedCopy | null }[] {
   const left = new Set(copies);
   const taken = new Map<Piece, OwnedCopy>();
   const rank = (piece: Piece, copy: OwnedCopy) => PLACES.indexOf(copy.place) * 2 + (copy.place === "equipped" && copy.slot !== piece.slot ? 1 : 0);
   const tests: ((p: Piece, c: OwnedCopy) => boolean)[] = [
-    (p, c) => p.found && copyKey(p) === copyKey(c),
-    (p, c) => p.found && p.itemId === c.itemId && p.bonusIds.join() === c.bonusIds.join(),
-    (p, c) => !p.found && p.itemId === c.itemId,
+    (p, c) => p.linkKnown && c.linkKnown && copyKey(p) === copyKey(c),
+    (p, c) => p.linkKnown && c.linkKnown && p.itemId === c.itemId && p.bonusIds.join() === c.bonusIds.join(),
+    (p, c) => !(p.linkKnown && c.linkKnown) && p.itemId === c.itemId,
   ];
   for (const same of tests) {
     for (const piece of pieces) {
@@ -159,8 +156,8 @@ const ORDER = new Map<number, number>(EQUIPMENT_SLOTS.map(([slot], i) => [slot, 
 
 async function toGear(db: Database, matched: Matched): Promise<Map<Source, WornGear>> {
   const all = [...matched].flatMap(([source, pieces]) => pieces.map((p) => ({ source, ...p })));
-  // Of an item the game could not find, the owned copy knows more than the set.
-  const items = await describeItems(db, all.map(({ piece, copy }) => (piece.found ? piece : (copy ?? piece))));
+  // Of a piece known by its id alone, the owned copy may say more.
+  const items = await describeItems(db, all.map(({ piece, copy }) => (piece.linkKnown ? piece : (copy ?? piece))));
   const described = new Map(all.map(({ piece }, i) => [piece, items[i]!]));
   return new Map(
     [...matched].map(([source, pieces]) => {
@@ -176,7 +173,6 @@ async function toGear(db: Database, matched: Matched): Promise<Map<Source, WornG
             .map(({ piece, copy }) => ({
               slot: piece.slot,
               item: described.get(piece)!,
-              linkKnown: piece.found || copy !== null,
               where: copy ? { place: copy.place, container: copy.container } : null,
             }))
             .sort((a, b) => byOrder(a.slot, b.slot)),

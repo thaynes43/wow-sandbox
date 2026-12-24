@@ -134,7 +134,8 @@ function characterView(c: GearCharacter, label: string) {
     characterId: c.id,
     name: label,
     class: c.class && className(c.class),
-    race: c.race,
+    // The addon writes the game's word: "NightElf".
+    race: c.race && c.race.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"),
     faction: c.faction,
     level: c.level,
     money: money(c.money),
@@ -159,6 +160,7 @@ function itemView(i: GearItem) {
     category: i.category === null ? null : i.subcategory && i.subcategory !== i.category ? `${i.category}: ${i.subcategory}` : i.category,
     ...(i.enchant ? { enchant: i.enchant } : {}),
     ...(i.gems.length > 0 ? { gems: i.gems } : {}),
+    ...(i.linkKnown || i.slotCode === null ? {} : { note: "The game gave only the item itself, so whether it has an enchant or a suffix is not known." }),
     does: line && cut(line),
     ...(i.details ? {} : { blizzardRecord: recordStatus(i.details) }),
   };
@@ -173,7 +175,6 @@ function gearView(gear: WornGear) {
     slots: gear.pieces.map((p) => ({
       slot: slotName(p.slot),
       ...itemView(p.item),
-      ...(p.linkKnown ? {} : { note: "The game could not find this item, so its enchant and suffix are not known." }),
       now: p.where && { place: p.where.place, ...(containerName(p.where.place, p.where.container) ? { in: containerName(p.where.place, p.where.container) } : {}) },
     })),
     emptySlots: gear.empty.map(slotName),
@@ -181,6 +182,8 @@ function gearView(gear: WornGear) {
   };
 }
 
+const NO_SPEC_GEAR =
+  'No gear is on record for this spec yet, which does not mean that it has none. The addon records gear for a spec after two minutes in it without a change. What the character has on right now, whatever the spec: gear_list_items with place "equipped".';
 const SOURCES = "What an item does is from Blizzard, without its enchant, gems and random suffix. The rest is what the user's GearLedger addon recorded.";
 
 function uploadView(u: GearUpload) {
@@ -265,7 +268,7 @@ export function registerGearTools(server: McpServer, db: Database): void {
           talentTab: TABS[found.spec.group],
           talents: talents(found.spec),
           ...(gone ? { note: `The game no longer has the equipment set "${found.spec.chosenSet}" that the user chose for this spec, so this is the gear last worn.` } : {}),
-          gear: found.gear ? gearView(found.gear) : { seen: false, note: "This spec was never played while the addon was on, so its gear is not known." },
+          gear: found.gear ? gearView(found.gear) : { seen: false, note: NO_SPEC_GEAR },
         };
       };
       mcpLog("tool", { name: "gear_get_spec_gear", results: specs.length });
@@ -416,7 +419,7 @@ export function registerGearTools(server: McpServer, db: Database): void {
       description: [
         `Creates a one-time link for sending the GearLedger addon's file (${LEDGER_FILE}) as the signed-in user. The link works once and for a few minutes.`,
         `Send the file itself as the request body with PUT or POST, plain or gzip-compressed, at most ${GEAR_LIMITS.bodyBytes / 1e6} MB. Never paste the file into a tool call.`,
-        `The file is at WTF/Account/<account>/SavedVariables/${LEDGER_FILE} in the game folder. The game writes it at logout and at /reload, so log out first. It has all characters of that account.`,
+        `The file is at _forever_/WTF/Account/<account>/SavedVariables/${LEDGER_FILE} in the game folder. The game writes it at logout and at /reload, so log out first. It has all characters of that account.`,
         "Only what is newer than the stored data replaces it, so sending a file twice or an old one does no harm. Only the user sees it.",
       ].join(" "),
       inputSchema: {},
