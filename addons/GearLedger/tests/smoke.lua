@@ -484,6 +484,18 @@ same({ me.sets.list[1].id, me.sets.list[1].name, me.sets.list[2].id }, { 0, "Tan
 same(me.sets.list[2].items[5], { id = 14154, link = me.equipped.items[5] }, "a set's item that is worn")
 same(me.sets.list[1].items[5], { id = 12422, link = me.bags.containers[1].items[7].link }, "a set's item in a bag")
 same(me.sets.list[1].ignored, { [4] = true, [19] = true })
+-- Each table is in the saved data once, so nothing depends on how the game writes one it meets again.
+local met = {}
+local function once(record)
+    for key, value in pairs(record) do
+        if type(value) == "table" then
+            assert(not met[value], "in the saved data twice: " .. tostring(key))
+            met[value] = true
+            once(value)
+        end
+    end
+end
+once(client.me())
 clean(client)
 
 -- A second character shares the account bank and leaves the first one alone.
