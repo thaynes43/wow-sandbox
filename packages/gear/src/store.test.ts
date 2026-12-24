@@ -8,7 +8,7 @@ import { GEAR_LIMITS } from "./limits.js";
 import { getGearItemIds, listOwnedItems } from "./owned.js";
 import { getSpecGear } from "./spec-gear.js";
 import { asBytes, exampleLedger, fakeLedger, type FakeCharacter, type FakeLedger } from "./testing/ledger-file.js";
-import { claimGearUploadLink, createGearUploadLink, findGearUploadLink, getGearUpload, listGearUploads, runGearUpload, startGearUpload, takeGearUploadSlot } from "./uploads.js";
+import { claimGearUploadLink, createGearUploadLink, findGearUploadLink, forgetOldGearUploads, getGearUpload, listGearUploads, runGearUpload, startGearUpload, takeGearUploadSlot } from "./uploads.js";
 
 // Uploads against a real Postgres: what is kept of a file, whose it is, and
 // that nothing older or somebody else's gets in the way.
@@ -241,13 +241,22 @@ describe("a one-time link", () => {
     expect(await listGearUploads(pg.db, ann)).toEqual([]);
   });
 
-  it("is refused after too many uploads in a day, and old ones are forgotten", async () => {
-    await pg.db.execute(sql`INSERT INTO gear.uploads (user_id, via, status, created_at) SELECT ${ann}, 'site', 'refused', now() - interval '31 days' FROM generate_series(1, 300)`);
-    await file([{ guid: A, seenAt: NOW - HOUR }]);
-    expect(await count("uploads")).toBe(1);
-    await pg.db.execute(sql`INSERT INTO gear.uploads (user_id, via, status) SELECT ${ann}, 'site', 'refused' FROM generate_series(2, ${GEAR_LIMITS.perUserPerDay})`);
+  it("is refused after too many uploads in a day", async () => {
+    await pg.db.execute(sql`INSERT INTO gear.uploads (user_id, via, status) SELECT ${ann}, 'site', 'refused' FROM generate_series(1, ${GEAR_LIMITS.perUserPerDay})`);
     expect(await code(() => createGearUploadLink(pg.db, ann))).toBe("too_many");
     expect(await code(() => createGearUploadLink(pg.db, ben))).toBe("started");
+  });
+
+  it("and every other upload is forgotten after a month, but not what it stored", async () => {
+    await file([{ guid: A, seenAt: NOW - HOUR }]);
+    await send("AuctionatorDB = {}", { user: ben });
+    await createGearUploadLink(pg.db, ben);
+    expect(await forgetOldGearUploads(pg.db)).toBe(0);
+    await pg.db.execute(sql`UPDATE gear.uploads SET created_at = now() - interval '31 days'`);
+    const kept = await createGearUploadLink(pg.db, ann);
+    expect(await forgetOldGearUploads(pg.db)).toBe(3);
+    expect((await listGearUploads(pg.db, ann)).map((u) => u.id)).toEqual([kept.id]);
+    expect(await count("characters")).toBe(1);
   });
 
   it("waits while others are being read", async () => {

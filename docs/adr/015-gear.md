@@ -47,7 +47,7 @@ A spec's gear is matched with the owned items: first by item, enchant, gems and 
 
 - Only the fields of the format are read (`SHAPE` in `read-ledger.ts`). Others are passed over, and an entry that is not as the format says is left out and counted. A part most of which cannot be read is not used, so it cannot pass for an empty one.
 - Refused, with what to do about it: another addon's file, another format number, a damaged or cut file, a file without characters.
-- Limits: 10 MB, 50 characters a file and a person, 50,000 items, 200 uploads a day, two files at a time per process, 3 minutes. Uploads are forgotten after 30 days.
+- Limits: 10 MB, 50 characters a file and a person, 50,000 items, 200 uploads a day, two files at a time per process, 3 minutes. The hourly `purge` forgets uploads after 30 days, not what they stored.
 
 ### 8. What an item is called
 

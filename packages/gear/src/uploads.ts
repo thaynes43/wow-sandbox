@@ -91,13 +91,17 @@ export async function runGearUpload(
              saved_at = ${ledger.savedAt === null ? null : new Date(ledger.savedAt * 1000)},
              characters = ${stored.characters}, parts = ${stored.parts}, items = ${stored.items}, skipped = ${skipped}, finished_at = now()
        WHERE id = ${upload.id}`);
-    await db.execute(sql`
-      DELETE FROM gear.uploads WHERE user_id = ${upload.userId} AND created_at < now() - make_interval(days => ${GEAR_LIMITS.uploadDays})`);
     log("upload.done", { upload: upload.id, status, ...stored, skipped, ms: Math.round(performance.now() - began), longestSliceMs: Math.round(pacer.longest) });
   } catch (error) {
     await desk.fail(db, upload.id, error, log);
   }
   return (await getGearUpload(db, { userId: upload.userId, id: upload.id }))!;
+}
+
+/** Forgets uploads of long ago, whatever became of them. What they stored stays. For the hourly purge. */
+export async function forgetOldGearUploads(db: Database): Promise<number> {
+  const result = await db.execute(sql`DELETE FROM gear.uploads WHERE created_at < now() - make_interval(days => ${GEAR_LIMITS.uploadDays})`);
+  return result.rowCount ?? 0;
 }
 
 // --- looking back -----------------------------------------------------------
