@@ -126,7 +126,7 @@ local function login(world, saved)
         return "|cff1eff00|Hitem:" .. table.concat({ id, ENCHANT[id] or "", "", "", "", "", "", "",
             world.level, 64 + world.spec, "", "", bonus, "", "" }, ":") .. "|h[Item " .. id .. "]|h|r"
     end
-    client.link = function(id) return link(id):match("|H(.-)|h") end
+    local function noLink(id) return world.notLoaded[id] and world.notLoaded[id] ~= "no answer" end
 
     -- A closed bank still has its slots, but shows nothing in them. So does a client shutting down.
     local function box(bag)
@@ -186,7 +186,7 @@ local function login(world, saved)
         GetInventoryItemID = function(_, slot) return wornAt(slot) end,
         GetInventoryItemLink = function(_, slot)
             local id = wornAt(slot)
-            return id and not world.notLoaded[id] and link(id) or nil
+            return id and not noLink(id) and link(id) or nil
         end,
         EquipmentManager_GetLocationData = function(location) return spots[location] end,
         ["C_SpecializationInfo.GetActiveSpecGroup"] = function() return world.spec end,
@@ -223,7 +223,7 @@ local function login(world, saved)
             if not entry or world.notLoaded[entry[1]] == "no info" then return nil end
             return {
                 itemID = entry[1], stackCount = entry.count or 1, isBound = entry.bound or false,
-                hyperlink = not world.notLoaded[entry[1]] and link(entry[1]) or nil,
+                hyperlink = not noLink(entry[1]) and link(entry[1]) or nil,
             }
         end,
         -- At its most misleading: these say the same whether the bank is open or not.
@@ -452,7 +452,6 @@ client.useSet("Heal")
 client.wait(2)
 local bankAt = client.me().bank.at
 local saved = client.save()
-local L = client.link
 
 same(saved.format, 1)
 same(saved.addon, version)
@@ -752,6 +751,11 @@ client.wait(1)
 same(client.me().bank.containers[6].items[1], { link = "item:12360", count = 7 }, "an item the client cannot load")
 client.closeBank()
 clean(client)
+-- One item the client never gets to does not hold up a whole bag for good.
+client, world = play({ notLoaded = { [6948] = "no answer" } })
+same(client.me().bags, nil)
+client.wait(30)
+same(ids({ client.me().bags.containers[0].items[1].link }), { 6948 })
 
 -- The last moment. What changed just before is in the file. A client that has let go of its data changes nothing.
 for _, early in ipairs({ false, true }) do

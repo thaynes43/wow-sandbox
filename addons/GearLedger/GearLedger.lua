@@ -8,7 +8,7 @@ local SOON = .5 -- One look for a whole burst of events.
 local SECOND_LOOK = 1.5 -- "Nothing at all" counts only when seen twice, this far apart.
 local SETTLED = 120 -- Gear counts for a spec after this long in it without a change.
 local BORROWED = 600 -- The same, for gear that is on record for another spec.
-local ASK_AGAIN = 10 -- For an item the client was asked to load.
+local PATIENCE = 10 -- With an item the client was asked to load.
 
 -- Raised while reading. LOADING: the client does not have it yet. CLOSED: not to be seen now.
 local LOADING, CLOSED = {}, {}
@@ -99,13 +99,13 @@ local asked, answered = {}, {} -- Item id -> when it was asked for, and whether 
 
 -- The item string for an item that is there. Nil while the client is still loading it.
 local function itemAt(id, link)
-    local item = itemString(link)
-    if item and (answered[id] ~= nil or isCached(id)) then return item end
+    local item, late = itemString(link), asked[id] and getTime() - asked[id] >= PATIENCE
+    if item and (answered[id] ~= nil or late or isCached(id)) then return item end
     -- The client has no more to say about it: it cannot load the item, or its link is another kind.
     if answered[id] == false or type(link) == "string" and link ~= "" and isCached(id) then
         return "item:" .. id
     end
-    if answered[id] == nil and not isCached(id) and getTime() - (asked[id] or -ASK_AGAIN) >= ASK_AGAIN then
+    if answered[id] == nil and (late or not asked[id]) and not isCached(id) then
         asked[id] = getTime()
         requestItem(id)
     end
