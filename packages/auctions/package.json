@@ -18,6 +18,7 @@
   "dependencies": {
     "@wow/alerts": "workspace:*",
     "@wow/db": "workspace:*",
+    "@wow/uploads": "workspace:*",
     "drizzle-orm": "0.45.4"
   },
   "devDependencies": {

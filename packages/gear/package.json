@@ -1,0 +1,27 @@
+{
+  "name": "@wow/gear",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./slots": "./src/slots.ts",
+    "./testing": "./src/testing/ledger-file.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "made-up-file": "tsx src/testing/print.ts"
+  },
+  "dependencies": {
+    "@wow/auctions": "workspace:*",
+    "@wow/db": "workspace:*",
+    "@wow/uploads": "workspace:*",
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@wow/config": "workspace:*",
+    "embedded-postgres": "16.16.0-beta.19",
+    "tsx": "4.23.15"
+  }
+}

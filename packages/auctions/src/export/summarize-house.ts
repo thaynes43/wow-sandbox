@@ -1,7 +1,7 @@
 import { ExportRefused } from "./errors.js";
 import { EXPORT_LIMITS } from "./limits.js";
 import { cleanName, splitSuffix } from "./names.js";
-import { Pacer } from "./pacer.js";
+import { Pacer } from "@wow/uploads";
 import type { PickedScan } from "./pick-scan.js";
 import type { House, Skipped } from "./scan-file.js";
 

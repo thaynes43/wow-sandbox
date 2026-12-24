@@ -23,7 +23,7 @@ export default [
   {
     // Site-wide code never depends on a tool section (ADR-002).
     files: [
-      "packages/{site,db,auth,oauth,alerts}/src/**/*.ts",
+      "packages/{site,db,auth,oauth,alerts,uploads}/src/**/*.ts",
       "apps/web/lib/**/*.ts",
       "apps/web/app/*.{ts,tsx}",
       "apps/web/app/{_components,api,oauth,signin,signout}/**/*.{ts,tsx}",
@@ -39,8 +39,9 @@ export default [
             { name: "@wow/auctions", message: "Site-wide code must not depend on a tool section." },
             { name: "@wow/favor", message: "Site-wide code must not depend on a tool section." },
             { name: "@wow/crafting", message: "Site-wide code must not depend on a tool section." },
+            { name: "@wow/gear", message: "Site-wide code must not depend on a tool section." },
           ],
-          patterns: [{ group: ["@wow/auctions/*", "@wow/favor/*", "@wow/crafting/*", "**/auctions/**", "**/favor/**", "**/crafting/**"], message: "Site-wide code must not depend on a tool section." }],
+          patterns: [{ group: ["@wow/auctions/*", "@wow/favor/*", "@wow/crafting/*", "@wow/gear/*", "**/auctions/**", "**/favor/**", "**/crafting/**", "**/gear/**"], message: "Site-wide code must not depend on a tool section." }],
         },
       ],
     },

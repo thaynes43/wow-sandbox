@@ -39,9 +39,20 @@ export async function listAuctionCategories(
      GROUP BY f.class_id, f.subclass_id
      ORDER BY f.class_id, f.subclass_id
      LIMIT 500`);
+  return groupCategories(result.rows);
+}
+
+/** Every category the game has, whether or not anything in it is listed. Empty until the item lists are loaded. */
+export async function listGameCategories(db: Database): Promise<AuctionCategory[]> {
+  const result = await db.execute(sql`
+    SELECT class_id, class, subclass_id, subclass, 0 AS items FROM auctions.game_item_categories ORDER BY class_id, subclass_id LIMIT 500`);
+  return groupCategories(result.rows).categories;
+}
+
+function groupCategories(rows: Record<string, unknown>[]): { categories: AuctionCategory[]; uncategorized: number } {
   const categories = new Map<number, AuctionCategory>();
   let uncategorized = 0;
-  for (const row of result.rows) {
+  for (const row of rows) {
     const items = Number(row.items);
     if (row.class_id === null || typeof row.class !== "string") {
       uncategorized += items;

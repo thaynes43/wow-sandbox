@@ -33,9 +33,10 @@ export interface TestMcp {
   stop(): Promise<void>;
 }
 
-export async function startTestMcp(): Promise<TestMcp> {
+/** With empty reference tables unless `reference` asks for the repo's files. */
+export async function startTestMcp(options: { reference?: boolean } = {}): Promise<TestMcp> {
   process.env.SITE_URL = "https://wowforever.example.test";
-  const pg = await startTestPostgres();
+  const pg = await startTestPostgres(options);
   const server = await new Promise<Server>((resolve) => {
     const listening: Server = buildApp(pg.db).listen(0, "127.0.0.1", () => resolve(listening));
   });

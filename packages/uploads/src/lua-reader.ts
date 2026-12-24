@@ -1,4 +1,4 @@
-import { ExportRefused } from "./errors.js";
+import { FileRefused } from "./errors.js";
 
 // A strict, streaming reader for the Lua that World of Warcraft writes to
 // SavedVariables files. It is a tokenizer plus a small grammar for literals:
@@ -78,8 +78,8 @@ WORD[95] = 1;
 const NUMBER = new Uint8Array(256);
 for (const c of "0123456789.+-eExXabcdfABCDF") NUMBER[c.charCodeAt(0)] = 1;
 
-const broken = () => new ExportRefused("broken", "The file is damaged. Copy it again and retry.");
-const cutShort = () => new ExportRefused("cut_short", "The file is cut short. Copy it again after closing the game.");
+const broken = () => new FileRefused("broken", "The file is damaged. Copy it again and retry.");
+const cutShort = () => new FileRefused("cut_short", "The file is cut short. Copy it again after closing the game.");
 
 const NUMBER_SHAPE = /^-?(?:\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|0[xX][0-9a-fA-F]+)$/;
 
@@ -493,7 +493,7 @@ export class LuaReader {
   private openTable(): void {
     this.placeValue();
     if (this.counters.length >= this.options.maxDepth) {
-      throw new ExportRefused("too_deep", "The file is nested too deeply to be an Auctioneer scan.");
+      throw new FileRefused("too_deep", "The file is nested too deeply to be one the site reads.");
     }
     this.counters.push(1);
     this.expect = Expect.Entry;

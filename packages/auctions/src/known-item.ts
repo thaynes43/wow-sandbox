@@ -55,6 +55,9 @@ const SLOT_WORDS: Record<string, string> = {
   RELIC: "Relic",
 };
 
+/** Where something with this slot code is worn, in the game's words: "FINGER" is "Finger". */
+export const slotWord = (code: string): string | null => SLOT_WORDS[code] ?? null;
+
 /** What is known about an item, or null when not even its category is. */
 export async function findKnownItem(db: Database, itemId: number): Promise<KnownItem | null> {
   if (!Number.isSafeInteger(itemId) || itemId <= 0 || itemId > 2_147_483_647) return null;

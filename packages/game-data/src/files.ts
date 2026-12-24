@@ -1,13 +1,15 @@
 import { formatReference, type ReferenceFile } from "@wow/db/reference";
+import type { GameEnchant } from "./enchants.js";
 import type { Version } from "./fetch.js";
 import type { GameItem, GameItems } from "./items.js";
 
-// The three reference files (packages/db/reference), written from the built
-// lists and read back to compare an import with the one before.
+// The reference files (packages/db/reference), written from the built lists and
+// read back to compare an import with the one before.
 
 export const ITEMS_TABLE = "auctions.game_items";
 export const CATEGORIES_TABLE = "auctions.game_item_categories";
 export const SUFFIXES_TABLE = "auctions.game_suffixes";
+export const ENCHANTS_TABLE = "gear.game_enchants";
 
 const ITEM_COLUMNS = ["item_id", "name", "quality", "class_id", "subclass_id", "inventory_type", "item_level", "required_level", "named_by"];
 
@@ -41,6 +43,15 @@ export function formatFiles({ items, categories, suffixes }: GameItems, sources:
     [SUFFIXES_TABLE]: formatReference(["Random suffixes by bonus id.", written, `From ${game(sources)}`], {
       columns: ["suffix_id", "name"],
       rows: suffixes.map((s) => [s.id, s.name]),
+    }),
+  };
+}
+
+export function formatEnchants(enchants: readonly GameEnchant[], sources: Sources): Record<string, string> {
+  return {
+    [ENCHANTS_TABLE]: formatReference(["Enchants by the number in an item link.", written.replace("ADR-011", "ADR-015"), `From ${game(sources)}`], {
+      columns: ["enchant_id", "name"],
+      rows: enchants.map((e) => [e.id, e.name]),
     }),
   };
 }

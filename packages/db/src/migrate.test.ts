@@ -34,8 +34,9 @@ describe("migrate", () => {
       "0011_game_items.sql",
       "0012_alerts.sql",
       "0013_oauth_client_use.sql",
+      "0014_gear.sql",
     ]);
-    expect(first.loaded).toEqual(["auctions.game_item_categories.tsv", "auctions.game_items.tsv", "auctions.game_suffixes.tsv"]);
+    expect(first.loaded).toEqual(["auctions.game_item_categories.tsv", "auctions.game_items.tsv", "auctions.game_suffixes.tsv", "gear.game_enchants.tsv"]);
     const second = await migrate(pg.url);
     expect(second).toEqual({ applied: [], loaded: [] });
   });
@@ -43,7 +44,7 @@ describe("migrate", () => {
   it("keeps each section's tables in its own schema", async () => {
     const rows = await pg.db.execute(sql`
       SELECT table_schema, table_name FROM information_schema.tables
-       WHERE table_schema IN ('public', 'auctions', 'crafting') AND table_type = 'BASE TABLE'
+       WHERE table_schema IN ('public', 'auctions', 'crafting', 'gear') AND table_type = 'BASE TABLE'
        ORDER BY 1, 2`);
     const bySchema = (schema: string) => rows.rows.filter((r) => r.table_schema === schema).map((r) => r.table_name);
     expect(bySchema("auctions")).toEqual([
@@ -69,7 +70,8 @@ describe("migrate", () => {
       "watches",
     ]);
     expect(bySchema("crafting")).toEqual(["known_recipes", "professions"]);
-    expect(bySchema("public").some((name) => /scan|profession|recipe/.test(String(name)))).toBe(false);
+    expect(bySchema("gear")).toEqual(["accounts", "characters", "containers", "game_enchants", "items", "parts", "sets", "specs", "uploads"]);
+    expect(bySchema("public").some((name) => /scan|profession|recipe|character/.test(String(name)))).toBe(false);
   });
 });
 

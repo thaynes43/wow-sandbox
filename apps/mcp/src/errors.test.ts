@@ -104,6 +104,11 @@ describe("a failed call", () => {
     ["auctions_mark_watchlist_seen", { seenKeys: ["old"] }, { reason: "outdated", fields: ["seenKeys"], useTool: "auctions_get_watchlist" }, "personal"],
     ["crafting_set_my_professions", { professions: [] }, { reason: "not_allowed", useTool: "crafting_recommend" }],
     ["auctions_create_upload_link", { market: "us-normal-alliance" }, { reason: "not_allowed" }],
+    ["gear_get_spec_gear", {}, { reason: "no_data", useTool: "gear_create_upload_link" }],
+    ["gear_list_items", { character: "Nobody" }, { reason: "no_data", useTool: "gear_create_upload_link" }],
+    ["gear_get_upload", { uploadId: watchId }, { reason: "not_found", fields: ["uploadId"], useTool: "gear_get_upload" }],
+    ["gear_create_upload_link", {}, { reason: "not_allowed" }],
+    ["gear_save_choices", { mainSpec: "primary" }, { reason: "not_allowed" }],
   ];
   it.each(cases)("%s %j: %j", async (name, args, expected, scope) => {
     const { message, ...rest } = problemOf(await mcp.call(scope ? personal : reader, name, args));

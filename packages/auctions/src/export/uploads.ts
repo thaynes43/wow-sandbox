@@ -1,12 +1,11 @@
-import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
+import { Pacer, UploadDesk, UploadNotStarted, uploadStatus, withDeadline, type Log } from "@wow/uploads";
 import { chooseHouse } from "./choose-house.js";
 import { compareWithBlizzard } from "./compare.js";
-import { ExportHeld, ExportRefused } from "./errors.js";
+import { ExportHeld } from "./errors.js";
 import { EXPORT_LIMITS } from "./limits.js";
 import { findUploadMarket, UPLOAD_MARKETS, type UploadMarket } from "./market-key.js";
-import { Pacer } from "./pacer.js";
 import { readExport } from "./read-export.js";
 import type { Skipped } from "./scan-file.js";
 import { deleteScan, storeScan, withdrawNames } from "./store.js";
@@ -49,33 +48,15 @@ export interface Upload {
 export const UPLOAD_LIST_MAX = 20;
 export const FULL_SCAN_TIP = "Upload right after a full scan for the best result.";
 
-/** Why an upload could not start. Nothing was read and a link is not spent. */
-export class UploadNotStarted extends Error {
-  constructor(
-    readonly code: "busy" | "too_many" | "unknown_market" | "bad_link",
-    message: string,
-    /** False for a link this site never made: its sender is a stranger. */
-    readonly known = true,
-  ) {
-    super(message);
-    this.name = "UploadNotStarted";
-  }
-}
+export { UploadNotStarted };
 
-type Log = (event: string, fields: Record<string, unknown>) => void;
+const desk = new UploadDesk("auctions", EXPORT_LIMITS);
 
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const date = (v: unknown): Date | null => (v ? new Date(v as string) : null);
 const int = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
-// A row still 'reading' this long after it started belonged to a process that died.
-const STATUS = sql.raw(`CASE
-  WHEN status = 'waiting' AND link_expires_at <= now() THEN 'expired'
-  WHEN status = 'reading' AND started_at < now() - interval '20 minutes' THEN 'failed'
-  ELSE status END`);
-
 const SELECT_UPLOAD = sql`
-  SELECT id, ${STATUS} AS status, reason, message, market_slug, via, scanned_at, complete, listings, items,
+  SELECT id, ${uploadStatus} AS status, reason, message, market_slug, via, scanned_at, complete, listings, items,
          names_added, skipped, created_at, finished_at, link_expires_at
     FROM auctions.uploads`;
 
@@ -110,15 +91,6 @@ function requireMarket(slug: string): UploadMarket {
   return market;
 }
 
-async function requireAllowance(db: Database, userId: string): Promise<void> {
-  const result = await db.execute(sql`
-    SELECT count(*)::int AS n FROM auctions.uploads
-     WHERE user_id = ${userId} AND created_at > now() - interval '24 hours'`);
-  if (Number(result.rows[0]!.n) >= EXPORT_LIMITS.perUserPerDay) {
-    throw new UploadNotStarted("too_many", `That is ${EXPORT_LIMITS.perUserPerDay} uploads in 24 hours. Try again later.`);
-  }
-}
-
 export interface StartedUpload {
   id: string;
   userId: string;
@@ -128,11 +100,7 @@ export interface StartedUpload {
 /** An upload from the site, by its signed-in user. */
 export async function startUpload(db: Database, input: { userId: string; market: string }): Promise<StartedUpload> {
   const market = requireMarket(input.market);
-  await requireAllowance(db, input.userId);
-  const result = await db.execute(sql`
-    INSERT INTO auctions.uploads (user_id, via, market_slug, status, started_at)
-    VALUES (${input.userId}, 'site', ${market.slug}, 'reading', now()) RETURNING id`);
-  return { id: String(result.rows[0]!.id), userId: input.userId, market };
+  return { id: await desk.start(db, input.userId, { market_slug: market.slug }), userId: input.userId, market };
 }
 
 /** A one-time link for an agent. Only its hash is stored. */
@@ -141,61 +109,28 @@ export async function createUploadLink(
   input: { userId: string; market: string },
 ): Promise<{ id: string; token: string; expiresAt: Date; market: UploadMarket }> {
   const market = requireMarket(input.market);
-  await requireAllowance(db, input.userId);
-  const token = randomBytes(32).toString("base64url");
-  const result = await db.execute(sql`
-    INSERT INTO auctions.uploads (user_id, via, market_slug, status, link_hash, link_expires_at)
-    VALUES (${input.userId}, 'link', ${market.slug}, 'waiting', ${hash(token)}, now() + make_interval(secs => ${EXPORT_LIMITS.linkMs / 1000}))
-    RETURNING id, link_expires_at`);
-  const row = result.rows[0]!;
-  return { id: String(row.id), token, expiresAt: new Date(row.link_expires_at as string), market };
+  return { ...(await desk.createLink(db, input.userId, { market_slug: market.slug })), market };
 }
-
-const BAD_LINK = "This upload link is wrong, used or expired. Ask for a new one.";
 
 /** Whose link it is and for what, without spending it. */
 export async function findUploadLink(db: Database, token: string): Promise<{ userId: string; marketSlug: string; expiresAt: Date }> {
-  const result = /^[\w-]{43}$/.test(token)
-    ? await db.execute(sql`
-        SELECT user_id, market_slug, link_expires_at, (status = 'waiting' AND link_expires_at > now()) AS usable
-          FROM auctions.uploads WHERE link_hash = ${hash(token)}`)
-    : { rows: [] as Record<string, unknown>[] };
-  const row = result.rows[0];
-  if (!row?.usable) throw new UploadNotStarted("bad_link", BAD_LINK, row !== undefined);
-  return { userId: String(row.user_id), marketSlug: String(row.market_slug), expiresAt: new Date(row.link_expires_at as string) };
+  const { userId, expiresAt, row } = await desk.findLink(db, token);
+  return { userId, expiresAt, marketSlug: String(row.market_slug) };
 }
 
 /** Spends the link. Of two requests with the same link, one gets it. */
 export async function claimUploadLink(db: Database, token: string): Promise<StartedUpload> {
-  const result = await db.execute(sql`
-    UPDATE auctions.uploads SET status = 'reading', started_at = now()
-     WHERE link_hash = ${hash(token)} AND status = 'waiting' AND link_expires_at > now()
-    RETURNING id, user_id, market_slug`);
-  const row = result.rows[0];
-  if (!row) throw new UploadNotStarted("bad_link", BAD_LINK);
-  return { id: String(row.id), userId: String(row.user_id), market: requireMarket(String(row.market_slug)) };
+  const { id, userId, row } = await desk.claimLink(db, token);
+  return { id, userId, market: requireMarket(String(row.market_slug)) };
 }
 
 // --- reading ----------------------------------------------------------------
-
-// Shared by every route bundle of the process, so the cap is per process.
-const slots = ((globalThis as { [key: symbol]: unknown })[Symbol.for("wow.auctions.uploads")] ??= { active: 0 }) as { active: number };
 
 /**
  * Takes one of the process's reading slots, or throws "busy". Take it before
  * spending a link, and always release it.
  */
-export function takeUploadSlot(): () => void {
-  if (slots.active >= EXPORT_LIMITS.concurrent) {
-    throw new UploadNotStarted("busy", "Other uploads are being read. Try again in a minute.");
-  }
-  slots.active++;
-  let released = false;
-  return () => {
-    if (!released) slots.active--;
-    released = true;
-  };
-}
+export const takeUploadSlot = (): (() => void) => desk.takeSlot();
 
 /** Reads the file, stores the scan and records what happened. Never throws for a bad file. */
 export async function runUpload(
@@ -247,58 +182,9 @@ export async function runUpload(
       longestSliceMs: Math.round(pacer.longest),
     });
   } catch (error) {
-    await recordFailure(db, upload, error, log);
+    await desk.fail(db, upload.id, error, log);
   }
   return (await getUpload(db, { userId: upload.userId, id: upload.id }))!;
-}
-
-async function recordFailure(db: Database, upload: StartedUpload, error: unknown, log: Log): Promise<void> {
-  const known = error instanceof ExportRefused || error instanceof ExportHeld;
-  const status = error instanceof ExportHeld ? "held" : error instanceof ExportRefused ? "refused" : "failed";
-  const reason = known ? error.code : error instanceof UploadInterrupted ? "interrupted" : "error";
-  const message = known
-    ? error.message
-    : error instanceof UploadInterrupted
-      ? "The upload stopped before the end of the file. Nothing was stored."
-      : "Something went wrong on the site. Nothing was stored. Try again.";
-  await db.execute(sql`
-    UPDATE auctions.uploads SET status = ${status}, reason = ${reason}, message = ${message}, finished_at = now() WHERE id = ${upload.id}`);
-  log("upload.failed", { upload: upload.id, status, reason, ...(known ? {} : errorKind(error)) });
-}
-
-/** Only the kind of error, with Postgres's code: a message could quote the query or the file. */
-function errorKind(error: unknown): Record<string, unknown> {
-  if (!(error instanceof Error)) return { error: "unknown" };
-  const code = (error as { code?: unknown }).code ?? (error.cause as { code?: unknown } | undefined)?.code;
-  return { error: error.name, ...(typeof code === "string" && /^[\w-]{1,40}$/.test(code) ? { code } : {}) };
-}
-
-class UploadInterrupted extends Error {}
-
-/** The body, given up on when it takes too long. A broken connection reads as interrupted. */
-async function* withDeadline(body: AsyncIterable<Uint8Array>, ms: number): AsyncGenerator<Uint8Array> {
-  const source = body[Symbol.asyncIterator]();
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new UploadInterrupted()), ms);
-    timer.unref();
-  });
-  late.catch(() => {});
-  try {
-    for (;;) {
-      let next: IteratorResult<Uint8Array>;
-      try {
-        next = await Promise.race([source.next(), late]);
-      } catch {
-        throw new UploadInterrupted();
-      }
-      if (next.done) return;
-      yield next.value;
-    }
-  } finally {
-    clearTimeout(timer);
-    void Promise.resolve(source.return?.()).catch(() => {});
-  }
 }
 
 // --- looking back -----------------------------------------------------------

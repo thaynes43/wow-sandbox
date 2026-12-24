@@ -2,58 +2,27 @@ import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { users } from "@wow/db";
-import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
+import type { TestPostgres } from "@wow/db/testing";
 import { fakeExport, fakeMarket, type FakeHouse } from "@wow/auctions/testing";
-import { defaultPersonas, startFakeOidc, type FakeOidc } from "@wow/fake-oidc";
+import type { FakeOidc } from "@wow/fake-oidc";
 import { send, serve, startStrictProxy, zeros, type Running } from "../test/http";
+import { BASE, cookie, GROUP, startTestSite, type TestSite } from "../test/site";
 
 // The two upload endpoints through the web app's own route handlers, with a
 // stand-in Authentik and a real Postgres: who may upload, that a link works
 // once and only while its owner has access, and what a sender is told.
 
-const BASE = "http://localhost:3000";
-const GROUP = "wowforever-test";
-const CLIENT = { clientId: "wowforever-test", clientSecret: "test-only-client-secret" };
 const MARKET = "us-normal-alliance";
 const NOW = Math.floor(Date.now() / 1000);
 
+let web: TestSite;
 let pg: TestPostgres;
 let idp: FakeOidc;
-let auth: typeof import("./api/auth/[...all]/route");
-let start: typeof import("./signin/start/route");
 let site: typeof import("./auctions/upload/send/route");
 let link: typeof import("./auctions/upload/[token]/route");
 let auctions: typeof import("@wow/auctions");
 
-type Jar = Map<string, string>;
-const cookie = (jar: Jar): string => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
-function absorb(res: Response, jar: Jar): void {
-  for (const line of res.headers.getSetCookie()) {
-    const pair = line.split(";")[0]!;
-    const at = pair.indexOf("=");
-    const value = pair.slice(at + 1).trim();
-    if (!value || /max-age=0/i.test(line)) jar.delete(pair.slice(0, at).trim());
-    else jar.set(pair.slice(0, at).trim(), value);
-  }
-}
-
-async function signIn(): Promise<{ jar: Jar; userId: string }> {
-  const jar: Jar = new Map();
-  const started = await start.POST(
-    new Request(`${BASE}/signin/start`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", origin: BASE },
-      body: new URLSearchParams({ next: "/auctions" }),
-    }),
-  );
-  absorb(started, jar);
-  const authorize = new URL(started.headers.get("location")!);
-  authorize.searchParams.set("persona", "member");
-  const atIdp = await fetch(authorize, { redirect: "manual" });
-  absorb(await auth.GET(new Request(atIdp.headers.get("location")!, { headers: { cookie: cookie(jar) } })), jar);
-  const [user] = await pg.db.select({ id: users.id }).from(users);
-  return { jar, userId: user!.id };
-}
+const signIn = () => web.signIn();
 
 const file = (at = NOW - 3600, over: Partial<FakeHouse> = {}): string =>
   [
@@ -75,30 +44,13 @@ const makeLink = (userId: string) => auctions.createUploadLink(pg.db, { userId, 
 const scans = async () => Number((await pg.db.execute(sql`SELECT count(*) AS n FROM auctions.scans`)).rows[0]!.n);
 
 beforeAll(async () => {
-  pg = await startTestPostgres();
-  idp = await startFakeOidc({
-    client: { ...CLIENT, redirectUris: [`${BASE}/api/auth/callback/authentik`] },
-    personas: defaultPersonas(GROUP),
-  });
-  Object.assign(process.env, {
-    SITE_URL: BASE,
-    DATABASE_URL: pg.url,
-    AUTH_SECRET: "test-secret-that-is-at-least-thirty-two-characters",
-    AUTH_ALLOWED_GROUP: GROUP,
-    OIDC_ISSUER: idp.issuer,
-    OIDC_CLIENT_ID: CLIENT.clientId,
-    OIDC_CLIENT_SECRET: CLIENT.clientSecret,
-  });
-  auth = await import("./api/auth/[...all]/route");
-  start = await import("./signin/start/route");
+  web = await startTestSite();
+  ({ pg, idp } = web);
   site = await import("./auctions/upload/send/route");
   link = await import("./auctions/upload/[token]/route");
   auctions = await import("@wow/auctions");
 });
-afterAll(async () => {
-  await idp?.stop();
-  await pg?.stop();
-});
+afterAll(() => web?.stop());
 beforeEach(async () => {
   await pg.db.execute(sql`TRUNCATE users, rate_limit, auctions.scans, auctions.markets, auctions.items, auctions.item_variants CASCADE`);
   idp.setOutage(false);
