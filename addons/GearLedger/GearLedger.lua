@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 -- WoW Forever. Writes down what a character wears in each talent spec and what it owns.
 -- It only reads: nothing in this file moves, equips, buys, sells or sends anything.
-local VERSION, FORMAT = "1.0.0", 1
+local VERSION, FORMAT = "1.0.1", 1
 
 -- Seconds.
 local SOON = .5 -- One look for a whole burst of events.
@@ -313,7 +313,6 @@ local function readGear()
     end
     if held then error(LOADING) end
     believe("gear", not next(items))
-    -- This table is never changed afterwards, so a spec's record may share it.
     me.equipped = { at = getServerTime(), items = items }
 end
 
@@ -374,7 +373,10 @@ local function judgeGear()
         countsAt = due
         return
     end
-    mine.worn, mine.wornAt = items, getServerTime()
+    -- A copy: whether the game writes a table that is in the file twice is not documented.
+    local worn = {}
+    for slot, item in pairs(items) do worn[slot] = item end
+    mine.worn, mine.wornAt = worn, getServerTime()
     switched, swapped = nil, nil
 end
 
