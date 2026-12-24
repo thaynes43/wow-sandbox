@@ -4,7 +4,7 @@
 // are replaced by stand-ins here; windows.test.js tries the real thing.
 
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { delimiter, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -60,7 +60,8 @@ $m = @{}
 `;
 
 export function makePc() {
-  const root = mkdtempSync(join(tmpdir(), "made-up-pc-"));
+  // Written out: Windows gives the temporary folder in its short form, RUNNER~1.
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), "made-up-pc-"));
   const local = join(root, "Local App Data");
   const game = join(root, "Games", "World of Warcraft");
   const accounts = join(game, "_forever_", "WTF", "Account");
