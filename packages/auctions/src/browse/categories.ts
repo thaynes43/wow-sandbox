@@ -49,7 +49,8 @@ export async function listGameCategories(db: Database): Promise<AuctionCategory[
   return groupCategories(result.rows).categories;
 }
 
-function groupCategories(rows: Record<string, unknown>[]): { categories: AuctionCategory[]; uncategorized: number } {
+/** Rows of class_id, class, subclass_id, subclass and items as the list people pick from. */
+export function groupCategories(rows: Record<string, unknown>[]): { categories: AuctionCategory[]; uncategorized: number } {
   const categories = new Map<number, AuctionCategory>();
   let uncategorized = 0;
   for (const row of rows) {

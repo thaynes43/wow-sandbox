@@ -19,7 +19,9 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/favor` | Pick Merchant's Favor rewards, get what to buy, fill and hand in ([ADR-004](../docs/adr/004-merchants-favor-planner.md)). The choice is in the URL |
 | `/crafting` | Ways to make gold with the viewer's saved professions: farm everything, farm some, or buy everything ([ADR-009](../docs/adr/009-gold-planner.md)) |
 | `/crafting/recipes` | A profession's recipes with material cost, selling price and margin ([ADR-007](../docs/adr/007-recipes-and-crafting-margins.md)). The choice is in the URL |
-| `/gear/upload/send`, `/gear/upload/<token>` | Take the GearLedger addon's file, from the site's own page and from an agent's one-time link ([ADR-015](../docs/adr/015-gear.md)) |
+| `/gear` | One of the viewer's characters: main and off spec side by side by slot, where each piece is, and how old that is ([ADR-015](../docs/adr/015-gear.md)). The character is in the URL (`c`) and remembered for half a day. The main spec and an equipment set for a spec are chosen here, and a character is removed here |
+| `/gear/items` | Everything the character owns, filtered by place, name, slot and category. The view is in the URL |
+| `/gear/upload` | Send the GearLedger addon's file, how to get it, and what came of the last ones. `/gear/upload/send` takes the page's file, `/gear/upload/<token>` an agent's one-time link |
 | `/api/auth/*` | Better Auth (the Authentik callback is `/api/auth/callback/authentik`) |
 | `/oauth/*`, `/.well-known/*` | The authorization server MCP clients sign in through |
 | `/api/health` | Liveness |

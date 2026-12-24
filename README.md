@@ -10,7 +10,7 @@ World of Warcraft Forever tools: one site for a small group of players, with an 
 | `tools/` | Repo checks, the stand-in Authentik for tests, and the local dev launcher |
 | [`docs/`](docs/) | [Decisions](docs/adr/) and [deployment](docs/deploy.md) |
 
-The site lives at the address in `SITE_URL` (today `https://wowforever.haynesnetwork.com`). Its first tool is the auction house: prices and price history per item and market, deals, and a private watchlist. The second is Merchant's Favor: pick rewards and get the crates and materials to buy for them. The third is crafting: what to make or farm for gold with your professions, and what every recipe costs and sells for. Sign-in is Authentik, for members of one group only ([ADR-002](docs/adr/002-site-stack-and-access.md)).
+The site lives at the address in `SITE_URL` (today `https://wowforever.haynesnetwork.com`). Its first tool is the auction house: prices and price history per item and market, deals, and a private watchlist. The second is Merchant's Favor: pick rewards and get the crates and materials to buy for them. The third is crafting: what to make or farm for gold with your professions, and what every recipe costs and sells for. The fourth is gear: what your characters wear in their main and off spec, and what is in their bags and bank, from the [GearLedger](addons/GearLedger/README.md) addon. Sign-in is Authentik, for members of one group only ([ADR-002](docs/adr/002-site-stack-and-access.md)).
 
 ## Develop
 
@@ -26,7 +26,7 @@ pnpm build          # the web app's production build
 pnpm check:addons   # every addon can load
 ```
 
-`pnpm dev` starts a throwaway Postgres with sample data and a stand-in Authentik and a stand-in push service; on the sign-in page, pick a made-up person. To run a second copy beside it, set `DEV_WEB_PORT`, `DEV_MCP_PORT` and `FAKE_OIDC_PORT`. `DEV_AUCTIONS=full pnpm dev` adds a made-up Blizzard auction house of real size, which the auction browser needs. Nothing it creates outlives the process.
+`pnpm dev` starts a throwaway Postgres with sample data and a stand-in Authentik and a stand-in push service; on the sign-in page, pick a made-up person. Test Member has made-up characters with gear, Test Newcomer has nothing yet. To run a second copy beside it, set `DEV_WEB_PORT`, `DEV_MCP_PORT` and `FAKE_OIDC_PORT`. `DEV_AUCTIONS=full pnpm dev` adds a made-up Blizzard auction house of real size, which the auction browser needs. Nothing it creates outlives the process.
 
 ## Add an addon
 

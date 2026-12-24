@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAge, formatDateTime, isStale } from "./format";
+import { formatAge, formatAgeInWords, formatDateTime, isStale } from "./format";
 import { safeNext } from "./safe-next";
 
 describe("safeNext", () => {
@@ -19,6 +19,8 @@ describe("formatAge", () => {
     expect(formatAge(new Date(now - 3 * 3_600_000), now)).toBe("3 h ago");
     expect(formatAge(new Date(now - 30 * 3_600_000), now)).toBe("30 h ago");
     expect(formatAge(new Date(now - 5 * 86_400_000), now)).toBe("5 d ago");
+    const words = [10_000, 60_000, 12 * 60_000, 3_600_000, 23 * 3_600_000, 30 * 3_600_000, 2 * 86_400_000].map((ms) => formatAgeInWords(new Date(now - ms), now));
+    expect(words).toEqual(["just now", "1 minute ago", "12 minutes ago", "1 hour ago", "23 hours ago", "1 day ago", "2 days ago"]);
     expect(isStale(new Date(now - 25 * 3_600_000), now)).toBe(true);
     expect(isStale(new Date(now - 2 * 3_600_000), now)).toBe(false);
     expect(formatDateTime(new Date(now))).toBe("Dec 22, 12:00 UTC");

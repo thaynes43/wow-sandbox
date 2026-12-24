@@ -41,4 +41,9 @@ export const SECTIONS: Section[] = [
     title: "Crafting",
     description: "What to make or farm for gold with your professions, and what every recipe costs and sells for.",
   },
+  {
+    href: "/gear",
+    title: "Gear",
+    description: "What your characters wear in their main and off spec, and everything in their bags and bank.",
+  },
 ];

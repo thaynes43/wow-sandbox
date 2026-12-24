@@ -55,6 +55,13 @@ A spec's gear is matched with the owned items: first by item, enchant, gems and 
 - Enchants are numbers in a link. `gear.game_enchants` has their names from the game's table `SpellItemEnchantment`, as a reference file that `import-items` writes. Of 2,220 enchants, 2,200 have a name. 19 need a number that the tables do not give, one has no words. For these the answer has the id only.
 - The auction feed looks up the items people own, at most 5,000, after those the sections show. `apps/jobs` brings the two together. If that query fails, prices are fetched all the same.
 
+### 9. The pages
+
+- A character's id in a URL or a form is looked up among the viewer's own. Any other is not found, whether or not somebody else has it.
+- Both specs use **the same piece** when it is the same owned copy, also when it was enchanted anew in between. Rings and trinkets are compared as pairs, whichever slot each is in.
+- A piece that is in no place that was seen says where it may still be: "Maybe in the bank" while nobody has opened one.
+- `pnpm dev` has made-up characters for every one of these cases (`packages/gear/src/testing/made-up.ts`). Add one there for a new case.
+
 ## Measured
 
 In a dev pod, with made-up files: six characters with 1,800 items (0.17 MB) are read and stored in 0.05 s. A file close to the limit of 50,000 items (5 MB) takes 0.4 s and about 20 MB of memory.
