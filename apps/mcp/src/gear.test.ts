@@ -88,7 +88,7 @@ describe("with the example character", () => {
     expect(gear.slots.map((s: Json) => s.slot)).toEqual(["Head", "Chest", "Wrist", "Finger 1", "Finger 2", "Trinket 1", "Main Hand", "Off Hand"]);
     expect(gear.emptySlots).toEqual(["Neck", "Shoulder", "Back", "Shirt", "Tabard", "Hands", "Waist", "Legs", "Feet", "Trinket 2", "Ranged", "Ammo"]);
     expect(gear.slots[6]).toEqual({
-      slot: "Main Hand", id: 12781, name: "Serenity", nameKnown: true, nameSource: "Blizzard", quality: 3, itemLevel: 57, category: "Weapon: Mace",
+      slot: "Main Hand", id: 12781, name: "Serenity", nameKnown: true, nameSource: "Blizzard", quality: 3, wornIn: "One-Hand", itemLevel: 57, category: "Weapon: Mace",
       enchant: { id: 1900, name: "Crusader" }, does: "One-Hand · Mace · +7 Oomph", now: { place: "equipped" },
     });
     expect(gear.slots[2]).toMatchObject({ slot: "Wrist", name: "Commander's Vambraces", suffix: "of the Eagle", does: null, blizzardRecord: "not_yet", now: { place: "equipped" } });
@@ -98,7 +98,9 @@ describe("with the example character", () => {
     expect(trinket.does).toHaveLength(GEAR_TOOL_LIMITS.lineMax);
 
     const twoHander = answer.offSpec.gear.slots.at(-1);
-    expect(twoHander).toMatchObject({ slot: "Main Hand", name: "Arcanite Reaper", enchant: { name: "Crusader" }, now: { place: "bank", in: "Tab 1" } });
+    // It fills both hands, so the off hand is not empty.
+    expect(answer.offSpec.gear.emptySlots).not.toContain("Off Hand");
+    expect(twoHander).toMatchObject({ slot: "Main Hand", name: "Arcanite Reaper", wornIn: "Two-Hand", enchant: { name: "Crusader" }, now: { place: "bank", in: "Tab 1" } });
     expect(await ask("gear_get_spec_gear", { spec: "off" })).not.toHaveProperty("mainSpec");
   });
 

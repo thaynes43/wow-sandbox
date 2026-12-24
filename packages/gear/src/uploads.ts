@@ -71,7 +71,8 @@ export async function runGearUpload(
   body: AsyncIterable<Uint8Array>,
   options: { log?: Log; now?: () => number } = {},
 ): Promise<GearUpload> {
-  const log = options.log ?? (() => {});
+  // Auction scans log the same events.
+  const log: Log = (event, fields) => options.log?.(event, { section: "gear", ...fields });
   const now = Math.floor((options.now?.() ?? Date.now()) / 1000);
   const began = performance.now();
   const pacer = new Pacer();
@@ -92,7 +93,7 @@ export async function runGearUpload(
        WHERE id = ${upload.id}`);
     await db.execute(sql`
       DELETE FROM gear.uploads WHERE user_id = ${upload.userId} AND created_at < now() - make_interval(days => ${GEAR_LIMITS.uploadDays})`);
-    log("upload.done", { section: "gear", upload: upload.id, status, ...stored, skipped, ms: Math.round(performance.now() - began), longestSliceMs: Math.round(pacer.longest) });
+    log("upload.done", { upload: upload.id, status, ...stored, skipped, ms: Math.round(performance.now() - began), longestSliceMs: Math.round(pacer.longest) });
   } catch (error) {
     await desk.fail(db, upload.id, error, log);
   }

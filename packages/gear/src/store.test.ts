@@ -65,7 +65,10 @@ describe("an upload", () => {
   it("logs and keeps no name of a character in its own record, and stores nothing the format does not name", async () => {
     await file([{ guid: A, name: "Zyxwv", surname: "Madeupsson", seenAt: NOW - HOUR }], { extra: { realm: "Qqrealm" } });
     await send(fakeLedger({ characters: [{ guid: A, name: "Zyxwv", seenAt: NOW - HOUR }] }).slice(0, -20));
-    expect(logged.map((l) => JSON.parse(l).event)).toEqual(["upload.done", "upload.failed"]);
+    expect(logged.map((l) => JSON.parse(l))).toEqual([
+      { event: "upload.done", section: "gear", upload: expect.any(String), status: "stored", characters: 1, parts: 1, items: 0, skipped: 0, ms: expect.any(Number), longestSliceMs: expect.any(Number) },
+      { event: "upload.failed", section: "gear", upload: expect.any(String), status: "refused", reason: "cut_short" },
+    ]);
     expect(logged.join()).not.toMatch(/Zyxwv|Madeupsson|Qqrealm|Player-/);
     const tables = await pg.db.execute(sql`
       SELECT table_schema || '.' || table_name AS name FROM information_schema.tables WHERE table_schema IN ('gear', 'auctions', 'public') AND table_type = 'BASE TABLE'`);
@@ -276,6 +279,7 @@ describe("a person's characters", () => {
     expect(names("älpha")).toEqual(["Älpha Two"]);
     expect(names("Alph")).toEqual([]);
     expect(names(all[0]!.id)).toEqual(["Beta null"]);
+    expect(names(`Alpha Three (${all[3]!.id})`)).toEqual(["Alpha Three"]);
   });
 
   it("go one by one, the account bank with the last", async () => {

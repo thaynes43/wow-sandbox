@@ -128,11 +128,11 @@ function specView(c: GearCharacter, spec: GearSpec) {
   };
 }
 
-function characterView(c: GearCharacter, label: string) {
+function characterView(c: GearCharacter) {
   const [main, off] = c.specs;
   return {
     characterId: c.id,
-    name: label,
+    name: characterName(c),
     class: c.class && className(c.class),
     // The addon writes the game's word: "NightElf".
     race: c.race && c.race.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"),
@@ -156,6 +156,7 @@ function itemView(i: GearItem) {
   return {
     ...itemRef({ id: i.itemId, name: i.name, nameKnown: i.nameKnown, namedBy: i.namedBy, quality: i.quality }),
     ...(i.suffix ? { suffix: i.suffix } : i.bonusIds.length > 0 ? { bonusIds: i.bonusIds } : {}),
+    ...(i.slotCode ? { wornIn: slotWord(i.slotCode) } : {}),
     itemLevel: i.itemLevel,
     category: i.category === null ? null : i.subcategory && i.subcategory !== i.category ? `${i.category}: ${i.subcategory}` : i.category,
     ...(i.enchant ? { enchant: i.enchant } : {}),
@@ -182,6 +183,7 @@ function gearView(gear: WornGear) {
   };
 }
 
+const DOES = "does is null when Blizzard's record says nothing worth a line, when there is no record (blizzardRecord no_record), or until the site has looked it up, usually within hours (not_yet).";
 const NO_SPEC_GEAR =
   'No gear is on record for this spec yet, which does not mean that it has none. The addon records gear for a spec after two minutes in it without a change. What the character has on right now, whatever the spec: gear_list_items with place "equipped".';
 const SOURCES = "What an item does is from Blizzard, without its enchant, gems and random suffix. The rest is what the user's GearLedger addon recorded.";
@@ -217,9 +219,8 @@ export function registerGearTools(server: McpServer, db: Database): void {
       const who = caller(extra.authInfo);
       if (!who) return fail(NOT_SIGNED_IN);
       const all = await listGearCharacters(db, who.userId);
-      const label = labels(all);
       mcpLog("tool", { name: "gear_list_characters", results: all.length });
-      return ok({ characters: all.map((c) => characterView(c, label(c.id))), ...(all.length === 0 ? { hint: NO_GEAR.message } : {}) });
+      return ok({ characters: all.map(characterView), ...(all.length === 0 ? { hint: NO_GEAR.message } : {}) });
     },
   );
 
@@ -231,6 +232,7 @@ export function registerGearTools(server: McpServer, db: Database): void {
         "What one of the user's characters wears in its main spec, its off spec or both, slot by slot, with enchant, suffix, item level and what the item does. from says whether that is the gear last worn in the spec or an equipment set of the game that the user chose for it (gear_save_choices).",
         "now is where the piece is at the moment: equipped, bags, bank or account_bank. now null means that it is in no place that was seen; look at places, which says when each was seen and which never was.",
         "equipmentSet shows any one of the game's own equipment sets instead.",
+        DOES,
       ].join(" "),
       inputSchema: {
         character: characterArg,
@@ -290,6 +292,7 @@ export function registerGearTools(server: McpServer, db: Database): void {
         "Everything one of the user's characters has, or all of them have: what is equipped now, in the bags, in the bank and in the account bank, the best first. Filter by place, name, equipment slot or category. For example, spare trinkets are slot \"trinket\" with an empty usedBy.",
         "Each item says how many there are, where, whether they are bound, and which specs use it (usedBy). An item with another enchant or suffix is an entry of its own.",
         "places says when each place was seen. A place with seen false was never looked into: say so instead of saying that it is empty.",
+        DOES,
       ].join(" "),
       inputSchema: {
         character: characterArg,
@@ -354,7 +357,6 @@ export function registerGearTools(server: McpServer, db: Database): void {
           : {}),
         items: found.rows.map((r) => ({
           ...itemView(r.item),
-          ...(r.item.slotCode ? { wornIn: slotWord(r.item.slotCode) } : {}),
           count: r.count,
           where: r.places.slice(0, GEAR_TOOL_LIMITS.placesMax).map(whereView),
           ...(r.places.length > GEAR_TOOL_LIMITS.placesMax ? { morePlaces: r.places.length - GEAR_TOOL_LIMITS.placesMax } : {}),

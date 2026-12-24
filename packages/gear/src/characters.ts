@@ -162,7 +162,8 @@ const same = (a: string) => a.normalize("NFC").replace(/\s+/g, " ").trim().toLow
  */
 export function matchCharacters(characters: readonly GearCharacter[], wanted: string): GearCharacter[] {
   const asked = same(wanted);
-  const byId = characters.filter((c) => c.id === asked);
+  // The id may stand behind a name that two characters share.
+  const byId = characters.filter((c) => asked === c.id || asked.endsWith(`(${c.id})`));
   if (byId.length > 0) return byId;
   const whole = characters.filter((c) => same(characterName(c)) === asked);
   return whole.length > 0 ? whole : characters.filter((c) => c.name !== null && same(c.name) === asked);

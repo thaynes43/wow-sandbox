@@ -152,6 +152,8 @@ export function matchPieces(pieces: readonly Piece[], copies: readonly OwnedCopy
   return pieces.map((piece) => ({ piece, copy: taken.get(piece) ?? null }));
 }
 
+const MAIN_HAND = 16;
+const OFF_HAND = 17;
 const ORDER = new Map<number, number>(EQUIPMENT_SLOTS.map(([slot], i) => [slot, i]));
 
 async function toGear(db: Database, matched: Matched): Promise<Map<Source, WornGear>> {
@@ -162,6 +164,8 @@ async function toGear(db: Database, matched: Matched): Promise<Map<Source, WornG
   return new Map(
     [...matched].map(([source, pieces]) => {
       const worn = new Set(pieces.map(({ piece }) => piece.slot));
+      // A two-hander fills both hands.
+      if (pieces.some(({ piece }) => piece.slot === MAIN_HAND && described.get(piece)!.slotCode === "TWOHWEAPON")) worn.add(OFF_HAND);
       const byOrder = (a: number, b: number) => (ORDER.get(a) ?? 99) - (ORDER.get(b) ?? 99);
       return [
         source,
