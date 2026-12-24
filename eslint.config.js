@@ -25,6 +25,7 @@ export default [
     files: [
       "packages/{site,db,auth,oauth,alerts,uploads}/src/**/*.ts",
       "apps/web/lib/**/*.ts",
+      "apps/web/pcs.ts",
       "apps/web/app/*.{ts,tsx}",
       "apps/web/app/{_components,api,oauth,signin,signout}/**/*.{ts,tsx}",
     ],

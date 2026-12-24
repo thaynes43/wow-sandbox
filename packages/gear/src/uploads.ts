@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
-import { Pacer, UploadDesk, uploadStatus, withDeadline, type Log } from "@wow/uploads";
+import { Pacer, UploadDesk, uploadStatus, withDeadline, type Log, type UploadVia } from "@wow/uploads";
 import { readLedger } from "./ledger/read-ledger.js";
 import { GEAR_LIMITS } from "./limits.js";
 import { storeLedger } from "./store.js";
@@ -17,7 +17,10 @@ export interface GearUpload {
   /** One line for people when there is something to say. */
   message: string | null;
   reason: string | null;
-  via: "site" | "link";
+  via: UploadVia;
+  /** The PC that sent it by itself. Null for the other ways, and once that PC was removed. */
+  pcId: string | null;
+  pcName: string | null;
   /** When the game wrote the file. */
   savedAt: Date | null;
   /** Characters in the file. */
@@ -41,10 +44,13 @@ export const GEAR_UPLOAD_LIST_MAX = 20;
 
 const desk = new UploadDesk("gear", GEAR_LIMITS);
 
-/** An upload from the site, by its signed-in user. */
-export async function startGearUpload(db: Database, userId: string): Promise<StartedGearUpload> {
-  return { id: await desk.start(db, userId), userId };
+/** An upload by its signed-in user, or by a PC of theirs. */
+export async function startGearUpload(db: Database, userId: string, pcId?: string): Promise<StartedGearUpload> {
+  return { id: await desk.start(db, userId, {}, pcId), userId };
 }
+
+/** Throws UploadNotStarted when the person has used up their uploads for now. */
+export const requireGearUploadAllowance = (db: Database, userId: string): Promise<void> => desk.requireAllowance(db, userId);
 
 /** A one-time link for an agent. Only its hash is stored. */
 export const createGearUploadLink = (db: Database, userId: string): Promise<{ id: string; token: string; expiresAt: Date }> => desk.createLink(db, userId);
@@ -111,7 +117,8 @@ const date = (v: unknown): Date | null => (v ? new Date(v as string) : null);
 const int = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
 const SELECT_UPLOAD = sql`
-  SELECT id, ${uploadStatus} AS status, reason, message, via, saved_at, characters, parts, items, skipped, created_at, finished_at, link_expires_at
+  SELECT id, ${uploadStatus} AS status, reason, message, via, pc_id, (SELECT p.name FROM public.upload_pcs p WHERE p.id = pc_id) AS pc_name,
+         saved_at, characters, parts, items, skipped, created_at, finished_at, link_expires_at
     FROM gear.uploads`;
 
 function toUpload(row: Record<string, unknown>): GearUpload {
@@ -120,7 +127,9 @@ function toUpload(row: Record<string, unknown>): GearUpload {
     status: row.status as GearUploadStatus,
     message: (row.message as string | null) ?? null,
     reason: (row.reason as string | null) ?? null,
-    via: row.via as "site" | "link",
+    via: row.via as UploadVia,
+    pcId: (row.pc_id as string | null) ?? null,
+    pcName: (row.pc_name as string | null) ?? null,
     savedAt: date(row.saved_at),
     characters: int(row.characters),
     parts: int(row.parts),
@@ -137,6 +146,15 @@ export async function getGearUpload(db: Database, input: { userId: string; id: s
   if (!UUID.test(input.id)) return null;
   const result = await db.execute(sql`${SELECT_UPLOAD} WHERE id = ${input.id} AND user_id = ${input.userId}`);
   return result.rows[0] ? toUpload(result.rows[0]) : null;
+}
+
+/** The last upload of each of the user's PCs, as far back as uploads are remembered. */
+export async function listLastPcGearUploads(db: Database, userId: string): Promise<GearUpload[]> {
+  const result = await db.execute(sql`
+    ${SELECT_UPLOAD} WHERE id IN (
+      SELECT DISTINCT ON (u.pc_id) u.id FROM gear.uploads u
+       WHERE u.user_id = ${userId} AND u.pc_id IS NOT NULL ORDER BY u.pc_id, u.created_at DESC)`);
+  return result.rows.map(toUpload);
 }
 
 /** The user's own uploads, newest first. Links nobody used are left out. */

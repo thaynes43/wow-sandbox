@@ -35,7 +35,11 @@ const config: NextConfig = {
     return webpackConfig;
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The script for PCs (ADR-016): text, so that a browser shows it and PowerShell takes it as such.
+      { source: "/uploads/pc.ps1", headers: [{ key: "Content-Type", value: "text/plain; charset=utf-8" }] },
+    ];
   },
 };
 

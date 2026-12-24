@@ -6,7 +6,7 @@ import { FileRefused, UploadInterrupted, UploadNotStarted } from "./errors.js";
 // The bookkeeping of uploads (ADR-008): who may start one, the one-time links
 // agents use, how many files are read at once, and what is noted when one
 // fails. Each section has its own table of uploads. It needs the columns id,
-// user_id, via, status, reason, message, link_hash, link_expires_at,
+// user_id, via, pc_id, status, reason, message, link_hash, link_expires_at,
 // created_at, started_at and finished_at, as in auctions.uploads.
 
 export type Log = (event: string, fields: Record<string, unknown>) => void;
@@ -19,6 +19,9 @@ export interface UploadRules {
   /** How long a one-time link works. */
   linkMs: number;
 }
+
+/** Which way an upload came: the section's page, an agent's one-time link, or one of the person's PCs by itself (ADR-016). */
+export type UploadVia = "site" | "link" | "pc";
 
 const BAD_LINK = "This upload link is wrong, used or expired. Ask for a new one.";
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -40,7 +43,8 @@ export class UploadDesk {
     this.table = sql`${sql.identifier(section)}.uploads`;
   }
 
-  private async requireAllowance(db: Database, userId: string): Promise<void> {
+  /** Throws "too_many" when the person has started all the uploads they may in 24 hours, whichever way they came. */
+  async requireAllowance(db: Database, userId: string): Promise<void> {
     const result = await db.execute(sql`
       SELECT count(*)::int AS n FROM ${this.table}
        WHERE user_id = ${userId} AND created_at > now() - interval '24 hours'`);
@@ -58,10 +62,11 @@ export class UploadDesk {
     return result.rows[0]!;
   }
 
-  /** An upload from the site, by its signed-in user. `extra` are columns of the section's own. */
-  async start(db: Database, userId: string, extra: Record<string, string> = {}): Promise<string> {
+  /** An upload by its signed-in user, or by the PC of theirs with this id. `extra` are columns of the section's own. */
+  async start(db: Database, userId: string, extra: Record<string, string> = {}, pcId?: string): Promise<string> {
     await this.requireAllowance(db, userId);
-    return String((await this.insert(db, { user_id: userId, via: "site", status: "reading", ...extra }, sql`now(), NULL`)).id);
+    const via: Record<string, string> = pcId === undefined ? { via: "site" } : { via: "pc", pc_id: pcId };
+    return String((await this.insert(db, { user_id: userId, ...via, status: "reading", ...extra }, sql`now(), NULL`)).id);
   }
 
   /** A one-time link for an agent. Only its hash is stored. */

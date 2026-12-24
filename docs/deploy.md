@@ -24,7 +24,7 @@ Both long-running roles share one public origin. Route `PathPrefix(/mcp)` to the
 | --- | --- | --- | --- |
 | `DATABASE_URL` | all | yes | `postgres://<user>:<password>@<host>:5432/<db>` (Postgres 16) |
 | `SITE_URL` | web, mcp | no | `https://wowforever.haynesnetwork.com`; an origin, no path, https in production |
-| `AUTH_SECRET` | web | yes | at least 32 random characters. Signs sessions, and encrypts the stored Authentik refresh tokens and the key that signs alerts; changing it signs everyone out and turns alerts off on every device |
+| `AUTH_SECRET` | web | yes | at least 32 random characters. Signs sessions, and encrypts the stored Authentik refresh tokens and the key that signs alerts; changing it signs everyone out, turns alerts off on every device and ends the PCs that send files by themselves |
 | `AUTH_ALLOWED_GROUP` | web | no | the value the `groups` claim must contain: `wowforever`, which the provider's scope mapping adds for everyone. It is not an Authentik group. No default: unset means nobody gets in |
 | `OIDC_ISSUER` | web | no | `https://authentik.haynesnetwork.com/application/o/wowforever/` |
 | `OIDC_CLIENT_ID` | web | no | `wowforever` |
@@ -75,6 +75,16 @@ Logs are `[uploads]` lines with ids, counts and reasons. They never carry a link
 Members and their agents also send the GearLedger addon's file, at `/gear/upload/*` ([ADR-015](adr/015-gear.md)). There is nothing to configure, and the path needs less than a scan does: at most 10 MB, usually under 1 MB of plain text. The largest file adds about 20 MB to the `web` process for under a second. A person's gear replaces itself, so the tables do not grow with uploads: about 300 rows per character.
 
 Logs are `[uploads]` lines with `"section":"gear"`, ids, counts and reasons, never a name.
+
+## Automatic uploads
+
+People's Windows PCs send both files by themselves ([ADR-016](adr/016-automatic-uploads.md)). There is nothing to configure. The path to `web` must allow:
+
+- **No challenge:** `/uploads/pc.ps1`, `/uploads/pc`, `/gear/upload/pc` and `/auctions/upload/pc` are asked by a script, not a browser. A bot check in front of them stops the uploads.
+- **The `Authorization` header** carries the PC's key. It must reach `web` and must not be written to access logs (Traefik drops it from them by default).
+- `/uploads/pc.ps1` is public, as the source is. Do not cache it past a release: script and site fit together.
+
+`web` asks Authentik about everyone who has a PC once a day. Logs are the `[uploads]` lines of each section, and `pc.set_up` with the PC's id.
 
 ## Alerts
 

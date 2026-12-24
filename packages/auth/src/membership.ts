@@ -13,8 +13,8 @@ import { authLog } from "./log.js";
 // last confirmed it. After that, the next web request or MCP token refresh uses
 // the stored Authentik refresh token to get fresh claims and checks the groups
 // claim again. If Authentik refuses the refresh or the group is gone, every web
-// session and every MCP token the user holds is revoked at once. If Authentik
-// cannot be reached, the request is refused but nothing is revoked.
+// session, every MCP token and every PC key the user holds is revoked at once.
+// If Authentik cannot be reached, the request is refused but nothing is revoked.
 //
 // Worst case after removal: a web session lasts at most MEMBERSHIP_MAX_AGE_MS
 // more; an MCP client keeps working until its access token expires
@@ -33,7 +33,7 @@ export interface MembershipDeps {
   fetch?: typeof fetch;
 }
 
-/** Revoke everything a user holds: web sessions, MCP tokens, the stored Authentik tokens. */
+/** Revoke everything a user holds: web sessions, MCP tokens, the keys of their PCs (ADR-016), the stored Authentik tokens. */
 export async function revokeUserAccess(db: Database, userId: string, reason: string): Promise<void> {
   const now = new Date();
   await db.transaction(async (tx) => {
@@ -46,6 +46,7 @@ export async function revokeUserAccess(db: Database, userId: string, reason: str
       .update(oauthAccessToken)
       .set({ revokedAt: now })
       .where(and(eq(oauthAccessToken.userId, userId), isNull(oauthAccessToken.revokedAt)));
+    await tx.execute(sql`DELETE FROM upload_pcs WHERE user_id = ${userId}`);
     await tx
       .update(account)
       .set({ accessToken: null, refreshToken: null, idToken: null, updatedAt: now })

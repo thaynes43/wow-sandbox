@@ -301,11 +301,21 @@ describe("an upload", () => {
     expect((await ask("gear_get_upload", { uploadId: link.uploadId })).uploads).toEqual([expect.objectContaining({ status: "waiting", linkExpiresAt: link.expiresAt })]);
     const uploadId = await send(exampleLedger(NOW - HOUR));
     expect((await ask("gear_get_upload", { uploadId })).uploads[0]).toEqual({
-      uploadId, status: "stored", message: null, createdAt: expect.any(String), linkExpiresAt: null, fileSavedAt: new Date((NOW - HOUR) * 1000).toISOString(),
+      uploadId, status: "stored", message: null, sentFrom: { way: "one_time_link" }, createdAt: expect.any(String), linkExpiresAt: null, fileSavedAt: new Date((NOW - HOUR) * 1000).toISOString(),
       charactersInFile: 1, newerParts: 8, itemsInThem: 32, unreadable: 0,
     });
     const again = await send(exampleLedger(NOW - HOUR));
     expect((await ask("gear_get_upload", { limit: 1 })).uploads).toEqual([expect.objectContaining({ uploadId: again, status: "unchanged", message: expect.stringMatching(/^Nothing in the file is newer/) })]);
+  });
+
+  it("says when a PC sent it by itself, which only the user can set up, on the site", async () => {
+    const uploadId = await send(exampleLedger(NOW - HOUR));
+    await mcp.pg.db.execute(`WITH pc AS (INSERT INTO upload_pcs (user_id, name, market_slug, key_hash, set_up_at) SELECT user_id, 'Gaming PC', 'us-normal-alliance', repeat('0', 64), now() FROM gear.uploads WHERE id = '${uploadId}' RETURNING id)
+      UPDATE gear.uploads SET via = 'pc', link_hash = NULL, link_expires_at = NULL, pc_id = (SELECT id FROM pc) WHERE id = '${uploadId}'`);
+    const sentFrom = async () => (await ask("gear_get_upload", { uploadId })).uploads[0].sentFrom;
+    expect(await sentFrom()).toEqual({ way: "automatic", pc: "Gaming PC" });
+    await mcp.pg.db.execute("DELETE FROM upload_pcs");
+    expect(await sentFrom()).toEqual({ way: "automatic", pc: null });
   });
 
   it("has a limit per day", async () => {

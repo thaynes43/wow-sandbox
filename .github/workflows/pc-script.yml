@@ -1,0 +1,58 @@
+name: pc-script
+
+# The script that people run on their Windows PC (ADR-016), on Windows, under
+# both PowerShells. Only when it or its tests changed.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/web/public/uploads/**"
+      - "packages/uploads/src/setup-command.ts"
+      - "tools/pc-uploads/**"
+      - ".github/workflows/pc-script.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/public/uploads/**"
+      - "packages/uploads/src/setup-command.ts"
+      - "tools/pc-uploads/**"
+      - ".github/workflows/pc-script.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pc-script-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: ${{ matrix.os }}, ${{ matrix.shell }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Defender finds nothing in it
+        run: |
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File (Resolve-Path apps/web/public/uploads/pc.ps1) -DisableRemediation
+          exit $LASTEXITCODE
+      - name: The script, step by step
+        run: node --test tools/pc-uploads/script.test.js
+        env:
+          PC_POWERSHELL: ${{ matrix.shell }}.exe
+      - name: From setup to removal, with the real task and key
+        run: node --test --test-reporter=spec tools/pc-uploads/windows.test.js
+        env:
+          PC_POWERSHELL: ${{ matrix.shell }}.exe
+          PC_REAL_TASK: "1"

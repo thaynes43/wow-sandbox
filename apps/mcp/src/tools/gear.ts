@@ -40,7 +40,7 @@ import { mcpLog } from "../log.js";
 import { findCategory, pageArg, pageView } from "./auction-lists.js";
 import type { Problem } from "./errors.js";
 import { fail, hoursSince, itemRef, money, noPersonalScope, NOT_SIGNED_IN, ok, READ_ONLY } from "./shared.js";
-import { caller, NO_UPLOAD_SCOPE } from "./uploads.js";
+import { automaticUploads, caller, NO_UPLOAD_SCOPE, sentFrom } from "./uploads.js";
 
 // What the caller's own characters wear and own (ADR-015). Whose they are comes
 // from the token. A place nobody has looked into yet never reads as empty, and
@@ -193,6 +193,7 @@ function uploadView(u: GearUpload) {
     uploadId: u.id,
     status: u.status,
     message: u.message,
+    sentFrom: sentFrom(u),
     createdAt: u.createdAt.toISOString(),
     linkExpiresAt: u.status === "waiting" ? (u.linkExpiresAt?.toISOString() ?? null) : null,
     fileSavedAt: u.savedAt?.toISOString() ?? null,
@@ -423,6 +424,7 @@ export function registerGearTools(server: McpServer, db: Database): void {
         `Send the file itself as the request body with PUT or POST, plain or gzip-compressed, at most ${GEAR_LIMITS.bodyBytes / 1e6} MB. Never paste the file into a tool call.`,
         `The file is at _forever_/WTF/Account/<account>/SavedVariables/${LEDGER_FILE} in the game folder. The game writes it at logout and at /reload, so log out first. It has all characters of that account.`,
         "Only what is newer than the stored data replaces it, so sending a file twice or an old one does no harm. Only the user sees it.",
+        automaticUploads(),
       ].join(" "),
       inputSchema: {},
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

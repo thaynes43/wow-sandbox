@@ -43,7 +43,7 @@ Left out on purpose: local passwords, invites, account linking, operator service
 
 - A membership confirmation is trusted for five minutes (`MEMBERSHIP_MAX_AGE_MS`).
 - After that, the next web request, MCP code exchange or MCP token refresh uses the stored Authentik refresh token (encrypted with `AUTH_SECRET`) to get fresh claims from Authentik's userinfo endpoint and checks `groups` again.
-- A definite no revokes everything the user holds at once: every web session, every MCP access and refresh token, and the stored Authentik tokens. A definite no is: the claim value is gone, the claim is missing or malformed, Authentik answers `invalid_grant` (user deactivated, grant revoked or expired), or the subject changed.
+- A definite no revokes everything the user holds at once: every web session, every MCP access and refresh token, the keys of their PCs (since [ADR-016](016-automatic-uploads.md)), and the stored Authentik tokens. A definite no is: the claim value is gone, the claim is missing or malformed, Authentik answers `invalid_grant` (user deactivated, grant revoked or expired), or the subject changed.
 - If Authentik cannot be reached, the request is refused (the web shows "try again", the token endpoint answers 503 `temporarily_unavailable`) and nothing is revoked or spent.
 - MCP access tokens last five minutes.
 

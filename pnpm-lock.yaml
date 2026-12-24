@@ -328,6 +328,9 @@ importers:
       '@wow/fake-push':
         specifier: workspace:*
         version: link:../../tools/fake-push
+      '@wow/pc-uploads-tests':
+        specifier: workspace:*
+        version: link:../../tools/pc-uploads
       embedded-postgres:
         specifier: 16.16.0-beta.19
         version: 16.16.0-beta.19
@@ -627,6 +630,8 @@ importers:
       '@wow/config':
         specifier: workspace:*
         version: link:../../packages/config
+
+  tools/pc-uploads: {}
 
 packages:
 
