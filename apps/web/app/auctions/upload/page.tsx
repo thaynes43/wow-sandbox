@@ -4,6 +4,7 @@ import { db } from "@wow/db";
 import { DEFAULT_MARKET_SLUG, findUploadMarket, lastUploadMarket, listUploads, UPLOAD_MARKETS } from "@wow/auctions";
 import { formatAge, formatCount, formatDateTime } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
+import { sentFrom } from "@/lib/uploads/via";
 import { RemoveButton } from "./_components/remove-button";
 import { UploadForm } from "./_components/upload-form";
 import { uploadLabel } from "./_components/upload-summary";
@@ -33,6 +34,9 @@ export default async function UploadPage() {
         markets={markets.map((m) => ({ slug: m.slug, label: m.label }))}
         preselected={last && findUploadMarket(last) ? last : null}
       />
+      <p className="text-sm">
+        <Link href="/uploads">Let your Windows PC send scans by itself</Link>
+      </p>
 
       {uploads.length > 0 ? (
         <section aria-labelledby="yours" className="space-y-2">
@@ -70,6 +74,7 @@ export default async function UploadPage() {
                       {u.message && u.status !== "stored" && u.status !== "duplicate" ? (
                         <span className="mt-0.5 block text-xs text-fg-3">{u.message}</span>
                       ) : null}
+                      {sentFrom(u) ? <span className="mt-0.5 block text-xs text-fg-3 [overflow-wrap:anywhere]">{sentFrom(u)}</span> : null}
                     </td>
                     <td className={`${td} text-right`}>
                       {u.status === "stored" ? (

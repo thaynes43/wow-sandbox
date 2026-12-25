@@ -4,5 +4,7 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { startAlerts } = await import("./alerts");
     startAlerts();
+    const { startPcChecks } = await import("./pcs");
+    startPcChecks();
   }
 }

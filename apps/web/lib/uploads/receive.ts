@@ -17,7 +17,7 @@ export interface Receiver<Started> {
   /** One of the section's reading slots, or UploadNotStarted. */
   takeSlot(): () => void;
   /** Reads and stores it, and says what came of it. Never throws for a bad file. */
-  run(started: Started, body: AsyncIterable<Uint8Array>, options: { log: Log }): Promise<{ status: string; reason: string | null }>;
+  run(started: Started, body: AsyncIterable<Uint8Array>, options: { log: Log }): Promise<{ status: string; reason: string | null; message: string | null }>;
 }
 
 const NOT_STARTED: Record<string, number> = { busy: 503, too_many: 429, bad_link: 404 };

@@ -1,0 +1,12 @@
+{
+  "name": "@wow/pc-uploads-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./made-up-pc.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "@wow/db";
-import { Pacer, UploadDesk, UploadNotStarted, uploadStatus, withDeadline, type Log } from "@wow/uploads";
+import { Pacer, UploadDesk, UploadNotStarted, uploadStatus, withDeadline, type Log, type UploadVia } from "@wow/uploads";
 import { chooseHouse } from "./choose-house.js";
 import { compareWithBlizzard } from "./compare.js";
 import { ExportHeld } from "./errors.js";
@@ -33,7 +33,10 @@ export interface Upload {
   reason: string | null;
   marketSlug: string;
   marketLabel: string;
-  via: "site" | "link";
+  via: UploadVia;
+  /** The PC that sent it by itself. Null for the other ways, and once that PC was removed. */
+  pcId: string | null;
+  pcName: string | null;
   scannedAt: Date | null;
   complete: boolean | null;
   listings: number | null;
@@ -56,7 +59,8 @@ const date = (v: unknown): Date | null => (v ? new Date(v as string) : null);
 const int = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
 const SELECT_UPLOAD = sql`
-  SELECT id, ${uploadStatus} AS status, reason, message, market_slug, via, scanned_at, complete, listings, items,
+  SELECT id, ${uploadStatus} AS status, reason, message, market_slug, via, pc_id,
+         (SELECT p.name FROM public.upload_pcs p WHERE p.id = pc_id) AS pc_name, scanned_at, complete, listings, items,
          names_added, skipped, created_at, finished_at, link_expires_at
     FROM auctions.uploads`;
 
@@ -70,7 +74,9 @@ function toUpload(row: Record<string, unknown>): Upload {
     reason: (row.reason as string | null) ?? null,
     marketSlug: slug,
     marketLabel: findUploadMarket(slug)?.label ?? slug,
-    via: row.via as "site" | "link",
+    via: row.via as UploadVia,
+    pcId: (row.pc_id as string | null) ?? null,
+    pcName: (row.pc_name as string | null) ?? null,
     scannedAt: date(row.scanned_at),
     complete: (row.complete as boolean | null) ?? null,
     listings: int(row.listings),
@@ -97,11 +103,14 @@ export interface StartedUpload {
   market: UploadMarket;
 }
 
-/** An upload from the site, by its signed-in user. */
-export async function startUpload(db: Database, input: { userId: string; market: string }): Promise<StartedUpload> {
+/** An upload by its signed-in user, or by a PC of theirs. */
+export async function startUpload(db: Database, input: { userId: string; market: string; pcId?: string }): Promise<StartedUpload> {
   const market = requireMarket(input.market);
-  return { id: await desk.start(db, input.userId, { market_slug: market.slug }), userId: input.userId, market };
+  return { id: await desk.start(db, input.userId, { market_slug: market.slug }, input.pcId), userId: input.userId, market };
 }
+
+/** Throws UploadNotStarted when the person has used up their uploads for now. */
+export const requireUploadAllowance = (db: Database, userId: string): Promise<void> => desk.requireAllowance(db, userId);
 
 /** A one-time link for an agent. Only its hash is stored. */
 export async function createUploadLink(
@@ -204,6 +213,15 @@ export async function listUploads(db: Database, userId: string, limit = 10): Pro
   const result = await db.execute(sql`
     ${SELECT_UPLOAD} WHERE user_id = ${userId} AND NOT (status = 'waiting' AND link_expires_at <= now())
      ORDER BY created_at DESC LIMIT ${max}`);
+  return result.rows.map(toUpload);
+}
+
+/** The last upload of each of the user's PCs. */
+export async function listLastPcUploads(db: Database, userId: string): Promise<Upload[]> {
+  const result = await db.execute(sql`
+    ${SELECT_UPLOAD} WHERE id IN (
+      SELECT DISTINCT ON (u.pc_id) u.id FROM auctions.uploads u
+       WHERE u.user_id = ${userId} AND u.pc_id IS NOT NULL ORDER BY u.pc_id, u.created_at DESC)`);
   return result.rows.map(toUpload);
 }
 

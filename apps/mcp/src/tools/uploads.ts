@@ -18,6 +18,7 @@ import {
   type Upload,
 } from "@wow/auctions";
 import { siteUrl } from "@wow/site";
+import type { UploadVia } from "@wow/uploads";
 import type { McpUser } from "../auth.js";
 import { mcpLog } from "../log.js";
 import { unknownItem, UNKNOWN_MARKET } from "./auctions.js";
@@ -44,11 +45,19 @@ export function caller(authInfo: AuthInfo | undefined): { userId: string; scopes
   return authInfo && user ? { userId: user.userId, scopes: authInfo.scopes } : null;
 }
 
+/** Which way an upload came. A PC sends by itself, once the user set that up on the site (ADR-016). */
+export const sentFrom = (upload: { via: UploadVia; pcName: string | null }) =>
+  upload.via === "pc" ? { way: "automatic" as const, pc: upload.pcName } : { way: upload.via === "link" ? ("one_time_link" as const) : ("page" as const) };
+
+/** What an agent says when the user would rather not think of uploading. There is no tool for it: a PC's key is given out on the page only. */
+export const automaticUploads = () => `A Windows PC can send this file by itself after every logout. Only the user can set that up, at ${siteUrl()}/uploads.`;
+
 function uploadView(upload: Upload) {
   return {
     uploadId: upload.id,
     status: upload.status,
     message: upload.message,
+    sentFrom: sentFrom(upload),
     ...(upload.status === "stored" && upload.complete === false ? { tip: FULL_SCAN_TIP } : {}),
     market: upload.marketSlug,
     createdAt: upload.createdAt.toISOString(),
@@ -78,6 +87,7 @@ export function registerUploadTools(server: McpServer, db: Database): void {
         "The file is at WTF/Account/<account>/SavedVariables/Auc-ScanData.lua in the game folder. The game writes it at logout or /reload.",
         FULL_SCAN_TIP,
         "Ask the user which market the scan is from if you are not sure: the file usually cannot tell, and a scan under the wrong market spoils its history.",
+        automaticUploads(),
       ].join(" "),
       inputSchema: {
         market: z

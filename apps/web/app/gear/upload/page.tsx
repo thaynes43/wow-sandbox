@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { db } from "@wow/db";
 import { listGearUploads } from "@wow/gear";
 import { formatCount } from "@/lib/format";
 import { requireViewer } from "@/lib/session";
+import { sentFrom } from "@/lib/uploads/via";
 import { Ago } from "../_components/ago";
 import { GearHead } from "../_components/gear-head";
 import { UploadForm } from "../_components/upload-form";
@@ -32,6 +34,9 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
         </section>
       ) : null}
       <UploadForm hint={!isNew} />
+      <p className="text-sm">
+        <Link href="/uploads">Let your Windows PC send the file by itself</Link>
+      </p>
       {isNew ? null : (
         <details className="rounded-lg border border-line bg-surface text-sm">
           <summary className="cursor-pointer rounded-lg px-4 py-3 hover:bg-surface-2">How to get the file</summary>
@@ -72,6 +77,7 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
                     <td className={td}>
                       {UPLOAD_LABELS[u.status]}
                       {u.message && u.status !== "unchanged" ? <span className="mt-0.5 block text-xs text-fg-3 [overflow-wrap:anywhere]">{u.message}</span> : null}
+                      {sentFrom(u) ? <span className="mt-0.5 block text-xs text-fg-3 [overflow-wrap:anywhere]">{sentFrom(u)}</span> : null}
                     </td>
                     <td className={`${td} num hidden text-right text-fg-2 sm:table-cell`}>{u.characters === null ? "—" : formatCount(u.characters)}</td>
                     <td className={`${td} num hidden text-right text-fg-2 sm:table-cell`}>{u.items === null ? "—" : formatCount(u.items)}</td>

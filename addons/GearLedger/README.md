@@ -16,7 +16,7 @@ The game writes the file when you log out or type `/reload`, and not when it cra
 
 `_forever_/WTF/Account/<account>/SavedVariables/GearLedger.lua`
 
-One file holds all characters of the account, with their names. Send it to the site on its Gear page, under Upload.
+One file holds all characters of the account, with their names. Send it to the site on its Gear page, under Upload, or let your PC send it by itself (the link is there too).
 
 ## What it records
 
@@ -43,7 +43,7 @@ Until then the spec keeps its last record. Logging out or `/reload` starts the w
 
 ## What it never does
 
-It only reads. It never moves, equips, buys, sells or sends anything, and it does not connect to the site. The file stays on your computer until you upload it.
+It only reads. It never moves, equips, buys, sells or sends anything, and it does not connect to the site. The file stays on your computer until you upload it or set up your PC to do so.
 
 ## Development
 

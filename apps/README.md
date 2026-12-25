@@ -22,6 +22,7 @@ The site, Next.js. Every page needs a signed-in Authentik user whose `groups` cl
 | `/gear` | One of the viewer's characters: main and off spec side by side by slot, where each piece is, and how old that is ([ADR-015](../docs/adr/015-gear.md)). The character is in the URL (`c`) and remembered for half a day. The main spec and an equipment set for a spec are chosen here, and a character is removed here |
 | `/gear/items` | Everything the character owns, filtered by place, name, slot and category. The view is in the URL |
 | `/gear/upload` | Send the GearLedger addon's file, how to get it, and what came of the last ones. `/gear/upload/send` takes the page's file, `/gear/upload/<token>` an agent's one-time link |
+| `/uploads` | Set up a Windows PC that sends both files by itself, see your PCs and remove them ([ADR-016](../docs/adr/016-automatic-uploads.md)). `/uploads/pc.ps1` is the script (`public/uploads/pc.ps1`), `/uploads/pc` trades a setup code for a key, and `/auctions/upload/pc` and `/gear/upload/pc` take the files (`lib/uploads/pcs.ts`). `pcs.ts` checks the owners' access once a day |
 | `/api/auth/*` | Better Auth (the Authentik callback is `/api/auth/callback/authentik`) |
 | `/oauth/*`, `/.well-known/*` | The authorization server MCP clients sign in through |
 | `/api/health` | Liveness |

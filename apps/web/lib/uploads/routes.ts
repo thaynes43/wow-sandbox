@@ -4,8 +4,9 @@ import { UploadNotStarted } from "@wow/uploads";
 import { answerWhenSent, type Sender } from "./answer-when-sent";
 import { answer, notStarted, receiveUpload, type Receiver } from "./receive";
 
-// The two ways a file gets here, for every section that takes one (ADR-008):
-// a one-time link from an agent's tool, and the section's own page.
+// Two of the ways a file gets here, for every section that takes one (ADR-008):
+// a one-time link from an agent's tool, and the section's own page. The third,
+// a PC that sends by itself, is in pcs.ts.
 
 type Context = { params: Promise<{ token: string }> };
 interface Link {

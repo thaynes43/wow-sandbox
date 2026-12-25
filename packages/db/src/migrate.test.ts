@@ -35,6 +35,7 @@ describe("migrate", () => {
       "0012_alerts.sql",
       "0013_oauth_client_use.sql",
       "0014_gear.sql",
+      "0015_upload_pcs.sql",
     ]);
     expect(first.loaded).toEqual(["auctions.game_item_categories.tsv", "auctions.game_items.tsv", "auctions.game_suffixes.tsv", "gear.game_enchants.tsv"]);
     const second = await migrate(pg.url);
