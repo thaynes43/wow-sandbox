@@ -68,7 +68,15 @@ function windowsRunner(dir: string, port: number) {
   return {
     start: () => run("start", "-l", join(dir, "postgres.log"), "-o", `-h 127.0.0.1 -p ${port}`),
     stop: async () => {
-      if (existsSync(join(dir, "postmaster.pid"))) await run("stop", "-m", "fast");
+      if (!existsSync(join(dir, "postmaster.pid"))) return;
+      try {
+        await run("stop", "-m", "fast");
+      } catch (error) {
+        // A failed start can leave a stale PID file. Only status 3 confirms
+        // the server is down and its directory is safe to remove.
+        const stopped = await run("status").then(() => false, (status: { code?: number }) => status.code === 3);
+        if (!stopped) throw error;
+      }
     },
   };
 }
