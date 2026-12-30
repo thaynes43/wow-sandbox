@@ -104,7 +104,7 @@ describe("latest Blizzard prices", () => {
     expect(after.points.map((p) => p.minUnitBuyout)).toEqual([4500]);
   });
 
-  it("returns the full 29-day hourly window when requested, with honest bounded truncation", async () => {
+  it("returns the full 708-hour window when requested, with honest bounded truncation", async () => {
     const marketId = Number((await pg.db.execute(sql`
       INSERT INTO auctions.markets (region, ruleset, faction) VALUES ('eu', 'normal', 'alliance') RETURNING id`)).rows[0]!.id);
     const newest = new Date(Date.now() - 5 * 60_000);
@@ -112,9 +112,9 @@ describe("latest Blizzard prices", () => {
       WITH snapshots AS (
         INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at, auctions_modified_at)
         SELECT ${marketId}, ${newest}::timestamptz - n * interval '1 hour',
-               ${newest}::timestamptz - n * interval '1 hour' + interval '29 days',
+               ${newest}::timestamptz - n * interval '1 hour' + interval '29 days 12 hours',
                ${newest}::timestamptz - n * interval '1 hour'
-          FROM generate_series(0, 695) n
+          FROM generate_series(0, 707) n
         RETURNING id, market_id, fetched_at, expires_at
       )
       INSERT INTO auctions.api_item_prices
@@ -125,9 +125,9 @@ describe("latest Blizzard prices", () => {
         FROM snapshots`);
     const input = { itemId: 900703, suffixId: 0, marketId, days: 30 };
     const full = await getBlizzardItemHistory(pg.db, { ...input, limit: 720 });
-    expect(full.points).toHaveLength(696);
+    expect(full.points).toHaveLength(708);
     expect(full.truncated).toBe(false);
-    expect(full.points[0]!.minUnitBuyout).toBe(1695);
+    expect(full.points[0]!.minUnitBuyout).toBe(1707);
     expect(full.points.at(-1)!.minUnitBuyout).toBe(1000);
     const capped = await getBlizzardItemHistory(pg.db, { ...input, limit: 7 });
     expect(capped.truncated).toBe(true);
@@ -142,7 +142,7 @@ describe("latest Blizzard prices", () => {
       WITH snapshots AS (
         INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
         SELECT ${marketId}, ${newest}::timestamptz - (n + 0.5) * interval '1 hour',
-               ${newest}::timestamptz - (n + 0.5) * interval '1 hour' + interval '29 days'
+               ${newest}::timestamptz - (n + 0.5) * interval '1 hour' + interval '29 days 12 hours'
           FROM generate_series(0, 24) n
         RETURNING id, market_id, fetched_at, expires_at
       )
