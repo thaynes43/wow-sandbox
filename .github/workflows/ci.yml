@@ -55,7 +55,9 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      # The Windows Postgres package ships the binaries and has an empty
+      # symlink manifest. These tests need no dependency install scripts.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       # Run each file separately so a missing or moved file cannot pass silently.
       # The shared Vitest config caps workers at two; suites run one at a time.
       - name: Sign-in
