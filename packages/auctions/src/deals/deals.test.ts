@@ -31,7 +31,7 @@ const around = (price: number) => [0, 1, 2, 3, 4, 5].map((n) => price + n * Math
 
 const snapshot = async (at: Date, listings: Listing[], deals = false) => (await writeListings(pg.db, { at, listings, deals })).snapshotId;
 
-/** One snapshot a day, as the feed's thinning leaves them: `prices[0]` was yesterday's. */
+/** One observation per day for these fixtures: `prices[0]` was yesterday's. */
 async function days(prices: number[], item = BLADE): Promise<void> {
   for (const [i, price] of prices.entries()) await snapshot(ago((i + 1) * 24 + 1), [[item, around(price)]]);
 }

@@ -21,8 +21,6 @@ export const NAME_RETENTION_MS = 29 * DAY;
 export const MISSING_NAME_RETENTION_MS = 7 * DAY;
 /** Names this close to expiry are fetched again before they lapse. */
 export const NAME_REFRESH_MS = 3 * DAY;
-/** Every snapshot is kept this long; older ones thin to one per UTC day. */
-export const KEEP_ALL_MS = 24 * HOUR;
 
 const INSERT_CHUNK = 1000;
 /** First key of the per-market advisory lock taken while a snapshot is written. */
@@ -139,30 +137,6 @@ export async function writeSnapshot(db: Database, snapshot: NewSnapshot): Promis
     await tx.execute(sql`SELECT auctions.build_api_item_totals(${id})`);
     return id;
   });
-}
-
-/**
- * Keeps every snapshot of the last KEEP_ALL_MS, then only the newest of each
- * UTC day, plus the one the market's newest snapshot is compared with (it is
- * about 24 hours old, so it would often go within the hour). Deleting early is always allowed; it keeps the shared database
- * small (about 25,000 rows per snapshot). Returns how many snapshots went.
- */
-export async function thinSnapshots(db: Database, marketId: number, now: Date = new Date()): Promise<number> {
-  const cutoff = new Date(now.getTime() - KEEP_ALL_MS);
-  const result = await db.execute(sql`
-    DELETE FROM auctions.api_snapshots s
-     WHERE s.market_id = ${marketId}
-       AND s.fetched_at < ${cutoff}
-       AND s.id IS DISTINCT FROM (
-         SELECT n.compared_snapshot_id FROM auctions.api_snapshots n
-          WHERE n.market_id = ${marketId} ORDER BY n.fetched_at DESC, n.id DESC LIMIT 1)
-       AND s.id <> (
-         SELECT x.id FROM auctions.api_snapshots x
-          WHERE x.market_id = s.market_id
-            AND (x.fetched_at AT TIME ZONE 'UTC')::date = (s.fetched_at AT TIME ZONE 'UTC')::date
-          ORDER BY x.fetched_at DESC, x.id DESC
-          LIMIT 1)`);
-  return result.rowCount ?? 0;
 }
 
 /** True for an item with no live record, with a name about to lapse, or with details of an older shape or none. */

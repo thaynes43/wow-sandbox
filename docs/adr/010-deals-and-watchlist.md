@@ -15,7 +15,7 @@ The owner asked for a heads up when something is a steal, knowing that "some his
 It lives in `packages/auctions/src/usual-prices.ts`. Deals, the item page, the tools and the gold planner all read this one.
 
 - **The cheapest listing, not the median.** It is what a buyer pays and what a seller has to undercut. An item that someone always lists far below its median has a low usual price, so it is not a bargain every day.
-- **One vote per day.** The feed keeps a day of hourly snapshots and then one per day. A day is 24 hours back from the newest prices. One snapshot a day is enough for a median over days, so no extra summary is stored.
+- **One vote per day.** A day is 24 hours back from the newest prices. The query takes the median of the eligible observations within each day, then the median over days, so more hourly snapshots do not give a day more votes. [ADR-018](018-hourly-auction-history.md) keeps all fresh observations for 29 days; this calculation stays the same and stores no extra summary.
 - **Five auctions behind each price**, the rule of ADR-006. On 2026-12-22, 23,000 of 25,000 variants with a random suffix had fewer: their "price" is one seller's wish.
 - **The newest prices never count**, because they are what gets judged.
 - **Each variant on its own.** The suffix decides the worth. A variant without enough history has no usual price and borrows none.

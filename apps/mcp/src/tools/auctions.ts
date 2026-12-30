@@ -233,7 +233,7 @@ export function registerAuctionTools(server: McpServer, db: Database): void {
     "auctions_get_item_history",
     {
       title: "Get an item's price history",
-      description: `History of one item variant in one market, oldest first, from one source: "blizzard" (Blizzard's data, at most ${BLIZZARD_LIMITS.historyDaysMax} days, hourly for the last day and daily before) or "scans" (uploaded full scans; gaps when nobody scanned). Includes the lowest and highest minimum buyout among the returned points (for all-time records use auctions_get_item_records). ${PRICE_NOTE}`,
+      description: `History of one item variant in one market, oldest first, from one source: "blizzard" (fresh Blizzard observations, normally hourly, retained for 29 days; gaps when nothing changed or a fetch failed) or "scans" (uploaded full scans; gaps when nobody scanned). Keeps the newest requested points, so truncated=true means older points in the requested window were omitted. Includes the lowest and highest minimum buyout among the returned points (for all-time records use auctions_get_item_records). ${PRICE_NOTE}`,
       inputSchema: {
         itemId: itemIdArg,
         suffixId: z
