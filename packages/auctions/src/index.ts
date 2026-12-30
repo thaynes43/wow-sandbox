@@ -5,6 +5,7 @@ export * from "./schema.js";
 export * from "./queries.js";
 export * from "./item-facts.js";
 export * from "./blizzard-queries.js";
+export * from "./daily-history.js";
 export * from "./price-levels.js";
 export * from "./listing-counts.js";
 export { countPriceDays, getUsualPrices, USUAL_PRICE, type UsualPrice } from "./usual-prices.js";

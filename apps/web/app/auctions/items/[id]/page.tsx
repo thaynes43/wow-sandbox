@@ -9,6 +9,7 @@ import {
   findWatch,
   getBlizzardItemHistory,
   getBlizzardItemPrices,
+  getDailyItemHistory,
   getItemDeals,
   getItemHistory,
   getItemOverview,
@@ -31,6 +32,7 @@ import { ItemCard } from "../../_components/item-card";
 import { ItemName } from "../../_components/item-name";
 import { MarketSwitcher } from "../../_components/market-switcher";
 import { Money } from "../../_components/money";
+import { PriceCalendar } from "../../_components/price-calendar";
 import { PriceChart } from "../../_components/price-chart";
 import { Records } from "../../_components/records";
 import { VariantTable } from "../../_components/variant-table";
@@ -95,7 +97,8 @@ export default async function ItemPage({ params, searchParams }: { params: Param
     ownSuffix === null ? null : watchOn(ownSuffix),
     watchOn(null),
   ]);
-  const [blizzard, blizzardHistory, prices, scanHistory, records, levels, deals, usualPrices] = market
+  const today = new Date().toISOString().slice(0, 10);
+  const [blizzard, blizzardHistory, prices, scanHistory, records, levels, deals, usualPrices, daily] = market
     ? await Promise.all([
         getBlizzardItemPrices(db, { itemId: item.id, marketId: market.id }),
         variant
@@ -107,8 +110,9 @@ export default async function ItemPage({ params, searchParams }: { params: Param
         getLatestPriceLevels(db, { marketId: market.id, itemIds: [item.id] }),
         getItemDeals(db, { marketId: market.id, itemId: item.id }),
         getUsualPrices(db, { marketId: market.id, itemIds: [item.id] }),
+        variant ? getDailyItemHistory(db, { marketId: market.id, itemId: item.id, suffixId: variant.suffixId, today }) : null,
       ])
-    : [null, null, [], null, null, [], [], []];
+    : [null, null, [], null, null, [], [], [], null];
   const deal = variant ? (deals.find((d) => d.suffixId === variant.suffixId) ?? null) : null;
   const cheapest = variant ? (levels.find((l) => l.suffixId === variant.suffixId) ?? null) : null;
   const blizzardLatest = variant ? (blizzard?.variants.find((v) => v.suffixId === variant.suffixId) ?? null) : null;
@@ -246,6 +250,10 @@ export default async function ItemPage({ params, searchParams }: { params: Param
         {blizzard && variant && deal?.kind !== "usual" ? <UsualLine usual={usualPrices.find((u) => u.suffixId === variant.suffixId)} /> : null}
         {deal ? <DealBox deal={deal} /> : null}
       </section>
+
+      {daily && market && variant ? (
+        <PriceCalendar key={`${market.id}-${item.id}-${variant.suffixId}-${today}`} history={daily} today={today} />
+      ) : null}
 
       {cheapest ? (
         <CheapestListings levels={cheapest} partial={cheapest.source !== "blizzard" && market !== null && !market.latestScanComplete} />
