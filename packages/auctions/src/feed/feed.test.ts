@@ -468,21 +468,28 @@ describe("price levels", () => {
     expect(await getLatestPriceLevels(pg.db, { marketId, itemIds: [] })).toEqual([]);
   });
 
-  it("are hidden once expired, and purged", async () => {
+  it("are hidden and purged just past 708 hours, while levels just inside remain live", async () => {
     const marketId = Number(
       (await pg.db.execute(sql`INSERT INTO auctions.markets (region, ruleset, faction) VALUES ('us', 'pvp', 'horde')
                                ON CONFLICT (region, ruleset, faction) DO UPDATE SET region = 'us' RETURNING id`)).rows[0]!.id,
     );
-    const snap = await pg.db.execute(sql`
-      INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
-      VALUES (${marketId}, now() - interval '31 days', now() - interval '1 day') RETURNING id, fetched_at, expires_at`);
-    const s = snap.rows[0]!;
     await pg.db.execute(sql`
+      WITH snapshots AS (
+        INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
+        SELECT ${marketId}, now() - age, now() - age + interval '29 days 12 hours'
+          FROM (VALUES (interval '29 days 12 hours 1 minute'), (interval '29 days 11 hours 59 minutes')) ages(age)
+        RETURNING id, market_id, fetched_at, expires_at
+      )
       INSERT INTO auctions.api_price_levels (snapshot_id, market_id, fetched_at, expires_at, item_id, suffix_id, unit_price, quantity)
-      VALUES (${s.id}, ${marketId}, ${s.fetched_at}::timestamptz, ${s.expires_at}::timestamptz, 900001, 0, 100, 3)`);
+      SELECT id, market_id, fetched_at, expires_at,
+             CASE WHEN expires_at <= now() THEN 900001 ELSE 900002 END, 0, 100, 3 FROM snapshots`);
     expect(await getLatestPriceLevels(pg.db, { marketId, itemIds: [900001] })).toEqual([]);
+    expect(await getLatestPriceLevels(pg.db, { marketId, itemIds: [900002] })).toMatchObject([
+      { itemId: 900002, source: "blizzard", levels: [{ unitPrice: 100, quantity: 3 }] },
+    ]);
     expect((await purgeExpiredApiData(pg.db)).priceLevels).toBe(1);
-    expect(await count("api_price_levels")).toBe(0);
+    expect(await count("api_price_levels")).toBe(1);
+    expect(await getLatestPriceLevels(pg.db, { marketId, itemIds: [900002] })).toHaveLength(1);
   });
 });
 
