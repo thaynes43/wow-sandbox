@@ -2,6 +2,8 @@
 
 Date: 2026-12-30. Status: accepted. Changes retention in [ADR-003](003-blizzard-auction-feed.md) and its comparison exception in [ADR-006](006-auction-browser.md). Preserves [ADR-001](001-monorepo-and-market-data.md) and the usual-price calculation of [ADR-010](010-deals-and-watchlist.md). Tracker: OP1609, epic 1367, saga 1365.
 
+[ADR-019](019-price-expiry.md) supersedes the 29-day expiry and associated point counts below for new observations.
+
 ## Context
 
 The owner wants hourly price points for every item, around the clock. The feed already requests each configured market hourly and writes each fresh response's per-variant asking prices. Daily thinning removes most observations after their first day, and the item page's default 200-point query would omit older hourly observations even if retained.

@@ -15,7 +15,7 @@ export const BLIZZARD_LIMITS = {
   historyDaysDefault: 30,
   historyDaysMax: 30,
   historyPointsDefault: 200,
-  // Thirty days of hourly observations; the feed expires them after 29 days (ADR-018).
+  // Room for 708 hourly observations and small timing variations (ADR-019).
   historyPointsMax: 720,
 } as const;
 

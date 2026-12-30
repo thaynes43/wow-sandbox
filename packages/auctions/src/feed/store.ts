@@ -13,9 +13,9 @@ import type { LevelRow, PriceRow } from "./summarize.js";
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
-/** API prices are kept 29 days, so the hourly purge removes them before day 30. */
-export const PRICE_RETENTION_MS = 29 * DAY;
-/** A name Blizzard gave us lives as long as a price. */
+/** Reserve 12 hours for the hourly purge before the 30-day API limit (ADR-019). */
+export const PRICE_RETENTION_MS = 30 * DAY - 12 * HOUR;
+/** Names and item details keep their own refresh and expiry schedule. */
 export const NAME_RETENTION_MS = 29 * DAY;
 /** "Blizzard has no such item" is asked again after a week. */
 export const MISSING_NAME_RETENTION_MS = 7 * DAY;

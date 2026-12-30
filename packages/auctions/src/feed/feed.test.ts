@@ -167,6 +167,7 @@ describe("a good run", () => {
     const [snap] = await snapshots();
     expect(snap!.auctions).toBe(3000);
     const life = snap!.expires.getTime() - snap!.fetched.getTime();
+    expect(life).toBe(29 * DAY + 12 * 3_600_000);
     expect(life).toBeLessThanOrEqual(30 * DAY);
     expect(life).toBeGreaterThan(28 * DAY);
     const prices = await pg.db.execute(sql`
@@ -627,7 +628,9 @@ describe("hourly retention", () => {
   it("keeps older observations through a fresh run and purges only expired snapshots and their prices", async () => {
     const marketId = await ensureMarket(pg.db, MARKET[0]!);
     const now = Date.now();
-    const times = [30 * DAY, 28 * DAY + 3_600_000, 2 * DAY + 2 * 3_600_000, 2 * DAY + 3_600_000, 25 * 3_600_000]
+    const retention = 29 * DAY + 12 * 3_600_000;
+    const times = [30 * DAY, retention + 60_000, retention - 60_000, 28 * DAY + 3_600_000,
+      2 * DAY + 2 * 3_600_000, 2 * DAY + 3_600_000, 25 * 3_600_000]
       .map((age) => new Date(now - age));
     for (const fetchedAt of times) {
       await writeSnapshot(pg.db, {
@@ -637,16 +640,48 @@ describe("hourly retention", () => {
           thirdUnitBuyout: 100, middleUnitBuyout: 100 }],
       });
     }
+    // Even before purging, the views hide observations just past 708 hours
+    // and serve the one just inside the window.
+    for (const table of ["live_api_snapshots", "live_api_item_prices"]) {
+      const live = await pg.db.execute(sql.raw(`SELECT fetched_at FROM auctions.${table} ORDER BY fetched_at`));
+      expect(live.rows.map((r) => new Date(r.fetched_at as string).getTime())).toEqual(times.slice(2).map((t) => t.getTime()));
+    }
     state.lastModified = new Date(now - 60_000).toUTCString();
     expect((await run()).outcomes[0]!.status).toBe("written");
-    expect(PRICE_RETENTION_MS).toBe(29 * DAY);
+    expect(PRICE_RETENTION_MS).toBe(retention);
     const kept = await snapshots();
-    expect(kept.slice(0, -1).map((s) => s.fetched.getTime())).toEqual(times.slice(1).map((t) => t.getTime()));
-    expect(kept).toHaveLength(times.length);
+    expect(kept.slice(0, -1).map((s) => s.fetched.getTime())).toEqual(times.slice(2).map((t) => t.getTime()));
+    expect(kept).toHaveLength(times.length - 1);
     const prices = await pg.db.execute(sql`SELECT fetched_at FROM auctions.api_item_prices WHERE item_id = 900999 ORDER BY fetched_at`);
-    expect(prices.rows.map((r) => new Date(r.fetched_at as string).getTime())).toEqual(times.slice(1).map((t) => t.getTime()));
+    expect(prices.rows.map((r) => new Date(r.fetched_at as string).getTime())).toEqual(times.slice(2).map((t) => t.getTime()));
     // Unchanged hours neither add an observation nor remove any live older ones.
     expect((await run()).outcomes[0]!.status).toBe("unchanged");
     expect(await snapshots()).toEqual(kept);
+  });
+
+  it("preserves existing 29-day expiries and purges them on their original deadline", async () => {
+    const marketId = await ensureMarket(pg.db, MARKET[0]!);
+    await pg.db.execute(sql`
+      WITH snapshots AS (
+        INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
+        SELECT ${marketId}, now() - age, now() - age + interval '29 days'
+          FROM (VALUES (interval '29 days 1 minute'), (interval '28 days')) ages(age)
+        RETURNING id, market_id, fetched_at, expires_at
+      )
+      INSERT INTO auctions.api_item_prices
+        (snapshot_id, market_id, fetched_at, expires_at, item_id, suffix_id, auctions, quantity, min_unit_buyout, median_unit_buyout)
+      SELECT id, market_id, fetched_at, expires_at, 900999, 0, 5, 5, 100, 100 FROM snapshots`);
+    const before = await snapshots();
+    expect(before.map((s) => s.expires.getTime() - s.fetched.getTime())).toEqual([29 * DAY, 29 * DAY]);
+    state.lastModified = new Date(Date.now() - 60_000).toUTCString();
+    expect((await run()).outcomes[0]!.status).toBe("written");
+    const kept = await snapshots();
+    expect(kept).toHaveLength(2);
+    expect(kept[0]).toEqual(before[1]);
+    const prices = await pg.db.execute(sql`
+      SELECT snapshot_id, expires_at FROM auctions.api_item_prices WHERE item_id = 900999`);
+    expect(prices.rows).toHaveLength(1);
+    expect(Number(prices.rows[0]!.snapshot_id)).toBe(before[1]!.id);
+    expect(new Date(prices.rows[0]!.expires_at as string)).toEqual(before[1]!.expires);
   });
 });
