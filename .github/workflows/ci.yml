@@ -42,6 +42,29 @@ jobs:
       # capped at two per suite and suites run one at a time.
       - run: pnpm test
 
+  test-windows:
+    name: Windows sign-in and uploads
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Run each file separately so a missing or moved file cannot pass silently.
+      # The shared Vitest config caps workers at two; suites run one at a time.
+      - name: Sign-in
+        run: pnpm --filter @wow/auth exec vitest run src/sign-in.test.ts --passWithNoTests=false
+      - name: Upload routes
+        run: pnpm --filter @wow/web exec vitest run app/uploads.test.ts --passWithNoTests=false
+      - name: Upload responses
+        run: pnpm --filter @wow/web exec vitest run lib/uploads/answer-when-sent.test.ts --passWithNoTests=false
+
   build:
     runs-on: ubuntu-latest
     steps:
