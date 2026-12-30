@@ -1,8 +1,11 @@
 import EmbeddedPostgres from "embedded-postgres";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { createDatabase, swallowShutdownErrors, type Database } from "../index.js";
 import { migrate } from "../scripts/migrate.js";
 
@@ -54,6 +57,22 @@ async function stopSafely(cluster: StoppableCluster, timeoutMs = 20_000): Promis
   if (timedOut) child.kill("SIGKILL");
 }
 
+// Windows Actions runs elevated. Postgres refuses to run as administrator,
+// so let its own pg_ctl start the server with reduced privileges. Resolve
+// the binary from the same pinned package that supplied initdb.
+function windowsRunner(dir: string, port: number) {
+  const fromEmbedded = createRequire(createRequire(import.meta.url).resolve("embedded-postgres"));
+  const { pg_ctl } = fromEmbedded("@embedded-postgres/windows-x64") as { pg_ctl: string };
+  const run = (...args: string[]) =>
+    promisify(execFile)(pg_ctl, ["-D", dir, "-w", "-t", "15", ...args], { timeout: 20_000, windowsHide: true });
+  return {
+    start: () => run("start", "-l", join(dir, "postgres.log"), "-o", `-h 127.0.0.1 -p ${port}`),
+    stop: async () => {
+      if (existsSync(join(dir, "postmaster.pid"))) await run("stop", "-m", "fast");
+    },
+  };
+}
+
 const START_ATTEMPTS = 5;
 
 /** Migrated to head, with empty reference tables unless `reference` asks for the repo's files. */
@@ -72,18 +91,29 @@ export async function startTestPostgres(options: { migrate?: boolean; reference?
       onLog: () => {},
       onError: () => {},
     });
+    const runner = process.platform === "win32" && process.env.GITHUB_ACTIONS === "true" ? windowsRunner(dir, port) : null;
+    const cleanUp = async () => {
+      if (runner) await runner.stop();
+      else await stopSafely(pg as unknown as StoppableCluster);
+      rmSync(dir, { recursive: true, force: true });
+    };
     try {
       await pg.initialise();
-      await pg.start();
+      if (runner) await runner.start();
+      else await pg.start();
     } catch (error) {
       lastError = error ?? new Error(`embedded Postgres exited before it was ready (port ${port})`);
-      await stopSafely(pg as unknown as StoppableCluster);
-      rmSync(dir, { recursive: true, force: true });
+      await cleanUp();
       continue;
     }
 
     const url = `postgresql://postgres:postgres@127.0.0.1:${port}/postgres`;
-    if (options.migrate !== false) await migrate(url, options.reference ? {} : { reference: false });
+    try {
+      if (options.migrate !== false) await migrate(url, options.reference ? {} : { reference: false });
+    } catch (error) {
+      await cleanUp();
+      throw error;
+    }
     const { db, pool } = createDatabase(url);
     let stopping = false;
     swallowShutdownErrors(pool, { label: "embedded-pg", isTearingDown: () => stopping });
@@ -93,8 +123,7 @@ export async function startTestPostgres(options: { migrate?: boolean; reference?
       stop: async () => {
         stopping = true;
         await pool.end().catch(() => {});
-        await stopSafely(pg as unknown as StoppableCluster);
-        rmSync(dir, { recursive: true, force: true });
+        await cleanUp();
       },
     };
   }
