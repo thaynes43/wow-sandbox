@@ -483,6 +483,8 @@ describe("price levels", () => {
       INSERT INTO auctions.api_price_levels (snapshot_id, market_id, fetched_at, expires_at, item_id, suffix_id, unit_price, quantity)
       SELECT id, market_id, fetched_at, expires_at,
              CASE WHEN expires_at <= now() THEN 900001 ELSE 900002 END, 0, 100, 3 FROM snapshots`);
+    expect(await count("api_price_levels")).toBe(2);
+    expect((await pg.db.execute(sql`SELECT item_id FROM auctions.live_api_price_levels`)).rows).toEqual([{ item_id: 900002 }]);
     expect(await getLatestPriceLevels(pg.db, { marketId, itemIds: [900001] })).toEqual([]);
     expect(await getLatestPriceLevels(pg.db, { marketId, itemIds: [900002] })).toMatchObject([
       { itemId: 900002, source: "blizzard", levels: [{ unitPrice: 100, quantity: 3 }] },
