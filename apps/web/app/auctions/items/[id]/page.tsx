@@ -99,7 +99,7 @@ export default async function ItemPage({ params, searchParams }: { params: Param
     ? await Promise.all([
         getBlizzardItemPrices(db, { itemId: item.id, marketId: market.id }),
         variant
-          ? getBlizzardItemHistory(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id, days: blizzardDays })
+          ? getBlizzardItemHistory(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id, days: blizzardDays, limit: 720 })
           : null,
         getItemPrices(db, { itemId: item.id, marketId: market.id }),
         variant ? getItemHistory(db, { itemId: item.id, suffixId: variant.suffixId, marketId: market.id, days: scanDays }) : null,
@@ -270,9 +270,14 @@ export default async function ItemPage({ params, searchParams }: { params: Param
             }))}
           />
           <RangeSpan range={blizzardHistory.range} label={blizzardDays === 1 ? "last day" : `last ${blizzardDays} days`} />
+          {blizzardHistory.truncated ? (
+            <p className="mt-2 text-xs text-fg-3">Showing the {blizzardHistory.points.length} newest observations; older points in this range are omitted.</p>
+          ) : null}
           {recentBlizzard.length > 0 ? (
             <details className="mt-3 border-t border-line pt-3 text-sm">
-              <summary className="cursor-pointer text-fg-2">Values</summary>
+              <summary className="cursor-pointer text-fg-2">
+                Values{blizzardHistory.points.length > recentBlizzard.length ? ` · newest ${recentBlizzard.length} of ${blizzardHistory.points.length} shown` : ""}
+              </summary>
               <PointTable
                 rows={recentBlizzard.map((p) => ({ at: p.at, min: p.minUnitBuyout, median: p.medianUnitBuyout, quantity: p.quantity }))}
                 timeLabel="Data from"

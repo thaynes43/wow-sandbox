@@ -15,7 +15,8 @@ export const BLIZZARD_LIMITS = {
   historyDaysDefault: 30,
   historyDaysMax: 30,
   historyPointsDefault: 200,
-  historyPointsMax: 500,
+  // Thirty days of hourly observations; the feed expires them after 29 days (ADR-018).
+  historyPointsMax: 720,
 } as const;
 
 export interface BlizzardSnapshot {

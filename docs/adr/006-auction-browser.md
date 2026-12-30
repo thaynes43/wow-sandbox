@@ -38,7 +38,7 @@ Checked on one real hour (2026-12-22, 21:16 to 22:16 UTC, 6,076 ranked variants)
 - Measured in Blizzard's own data times, from the same auction house, at least 12 and at most 36 hours earlier: nearer to one day than to none or two. Otherwise there is no comparison, and the change column, order and filter are not offered.
 - Pages and tools show the real number of hours ("Change, 21 h").
 - The snapshot is chosen when the new one is written, and stored with it (`compared_snapshot_id`).
-- **This changes ADR-003 decision 6.** Thinning deleted the 24-hour-old snapshot minutes after it was chosen, unless it was the last of its UTC day. The feed now also keeps the snapshot the newest one is compared with: one more snapshot, about 27,500 rows. A test runs four days of hourly feeds and checks the comparison every hour.
+- **Comparison snapshots survive later feeds.** Originally this changed ADR-003 decision 6 to protect the comparison snapshot from daily thinning. [ADR-018](018-hourly-auction-history.md) removes thinning and keeps every fresh snapshot until its expiry. A test runs four days of hourly snapshots and checks the comparison every hour and that every snapshot remains.
 - Snapshots from before this change have no ranking prices and are never compared with. Change therefore first appears 12 hours after the release, as "12 h", and grows to 24.
 
 ### 4. The first view is what dropped most since yesterday

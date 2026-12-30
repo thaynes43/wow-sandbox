@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { startTestPostgres, type TestPostgres } from "@wow/db/testing";
 import { getBlizzardItemPrices } from "../blizzard-queries.js";
-import { ensureMarket, KEEP_ALL_MS, storeItems, thinSnapshots, writeSnapshot } from "../feed/store.js";
+import { ensureMarket, storeItems, writeSnapshot } from "../feed/store.js";
 import { Summarizer } from "../feed/summarize.js";
 import { writeMadeUpDetails, writeMadeUpMarket, type MadeUpItem } from "../testing/market.js";
 import { listAuctionCategories, subcategoryName } from "./categories.js";
@@ -172,24 +172,21 @@ describe("ranking and comparison", () => {
     expect((await browse()).comparison).toMatchObject({ hours: 14 });
   });
 
-  it("always has a snapshot about a day old to compare with, through hourly runs and thinning", async () => {
-    // Four days of hourly runs, each followed by the feed's thinning as the feed does it.
+  it("keeps every hourly snapshot and always compares with one about a day old", async () => {
+    // Four days of hourly snapshots, all retained until their expiry (ADR-018).
     const spans: number[] = [];
     for (let h = 96; h >= 0; h--) {
       const at = ago(h);
       const id = await snapshot(at, [[900050, [100 + h, 100 + h, 100 + h, 100 + h, 100 + h]]]);
-      await thinSnapshots(pg.db, marketId, new Date(at.getTime() + 60_000));
       const kept = await pg.db.execute(sql`
         SELECT extract(epoch FROM s.fetched_at - c.fetched_at) / 3600 AS hours FROM auctions.api_snapshots s
           JOIN auctions.api_snapshots c ON c.id = s.compared_snapshot_id WHERE s.id = ${id}`);
       if (h <= 72) spans.push(Number(kept.rows[0]?.hours ?? NaN));
     }
     expect(spans.every((hours) => Math.abs(hours - 24) < 0.01)).toBe(true);
-    // Only the last day in full, the compared one and one for each older UTC day stay.
+    // Comparisons and every older hourly observation survive later writes.
     const left = await pg.db.execute(sql`SELECT fetched_at FROM auctions.api_snapshots`);
-    const recent = left.rows.filter((r) => new Date(r.fetched_at as string).getTime() >= now.getTime() - KEEP_ALL_MS);
-    expect(recent.length).toBeLessThanOrEqual(26);
-    expect(left.rows.length).toBeLessThanOrEqual(26 + 5);
+    expect(left.rows).toHaveLength(97);
   }, 60_000);
 
   it("replaces the item list with the snapshot, and lets it expire with it", async () => {

@@ -11,7 +11,7 @@ import { PRICE_LEVEL_LIMITS } from "./price-levels.js";
 //   each day.
 //
 // A day is 24 hours back from the market's newest prices, so today's 24 hourly
-// snapshots weigh as much as last week's one. A price counts when five auctions
+// snapshots weigh as much as last week's 24. A price counts when five auctions
 // or more stood behind it: with fewer, one seller's wish is all there is. The
 // newest prices themselves never count, since they are what gets judged.
 //

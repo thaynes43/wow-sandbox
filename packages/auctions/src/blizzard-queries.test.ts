@@ -103,6 +103,56 @@ describe("latest Blizzard prices", () => {
     const after = await getBlizzardItemHistory(pg.db, { itemId: 900701, suffixId: 7001, marketId: alliance, days: 7 });
     expect(after.points.map((p) => p.minUnitBuyout)).toEqual([4500]);
   });
+
+  it("returns the full 29-day hourly window when requested, with honest bounded truncation", async () => {
+    const marketId = Number((await pg.db.execute(sql`
+      INSERT INTO auctions.markets (region, ruleset, faction) VALUES ('eu', 'normal', 'alliance') RETURNING id`)).rows[0]!.id);
+    const newest = new Date(Date.now() - 5 * 60_000);
+    await pg.db.execute(sql`
+      WITH snapshots AS (
+        INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at, auctions_modified_at)
+        SELECT ${marketId}, ${newest}::timestamptz - n * interval '1 hour',
+               ${newest}::timestamptz - n * interval '1 hour' + interval '29 days',
+               ${newest}::timestamptz - n * interval '1 hour'
+          FROM generate_series(0, 695) n
+        RETURNING id, market_id, fetched_at, expires_at
+      )
+      INSERT INTO auctions.api_item_prices
+        (snapshot_id, market_id, fetched_at, expires_at, item_id, suffix_id, auctions, quantity, min_unit_buyout, median_unit_buyout)
+      SELECT id, market_id, fetched_at, expires_at, 900703, 0, 5, 5,
+             1000 + extract(epoch FROM ${newest}::timestamptz - fetched_at)::int / 3600,
+             1000 + extract(epoch FROM ${newest}::timestamptz - fetched_at)::int / 3600
+        FROM snapshots`);
+    const input = { itemId: 900703, suffixId: 0, marketId, days: 30 };
+    const full = await getBlizzardItemHistory(pg.db, { ...input, limit: 720 });
+    expect(full.points).toHaveLength(696);
+    expect(full.truncated).toBe(false);
+    expect(full.points[0]!.minUnitBuyout).toBe(1695);
+    expect(full.points.at(-1)!.minUnitBuyout).toBe(1000);
+    const capped = await getBlizzardItemHistory(pg.db, { ...input, limit: 7 });
+    expect(capped.truncated).toBe(true);
+    expect(capped.points.map((p) => p.minUnitBuyout)).toEqual([1006, 1005, 1004, 1003, 1002, 1001, 1000]);
+    expect(capped.range).toMatchObject({ lowest: { copper: 1000 }, highest: { copper: 1006 } });
+    const defaults = await getBlizzardItemHistory(pg.db, input);
+    expect(defaults.points).toHaveLength(BLIZZARD_LIMITS.historyPointsDefault);
+    expect(defaults.truncated).toBe(true);
+
+    // Extra observations within the same window still cannot exceed the hard cap.
+    await pg.db.execute(sql`
+      WITH snapshots AS (
+        INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
+        SELECT ${marketId}, ${newest}::timestamptz - (n + 0.5) * interval '1 hour',
+               ${newest}::timestamptz - (n + 0.5) * interval '1 hour' + interval '29 days'
+          FROM generate_series(0, 24) n
+        RETURNING id, market_id, fetched_at, expires_at
+      )
+      INSERT INTO auctions.api_item_prices
+        (snapshot_id, market_id, fetched_at, expires_at, item_id, suffix_id, auctions, quantity, min_unit_buyout, median_unit_buyout)
+      SELECT id, market_id, fetched_at, expires_at, 900703, 0, 5, 5, 1000, 1000 FROM snapshots`);
+    const maximum = await getBlizzardItemHistory(pg.db, { ...input, limit: 10_000 });
+    expect(maximum.points).toHaveLength(720);
+    expect(maximum.truncated).toBe(true);
+  });
 });
 
 describe("search and items", () => {

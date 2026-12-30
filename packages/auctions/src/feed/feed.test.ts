@@ -8,7 +8,7 @@ import { itemRecord } from "../testing/item-record.js";
 import { createBlizzardClient, TOKEN_URL } from "./blizzard.js";
 import { parseHouses } from "./config.js";
 import { LOOKUP_WINDOW_MS, runFeed, type Log } from "./run.js";
-import { KEEP_ALL_MS, thinSnapshots } from "./store.js";
+import { ensureMarket, PRICE_RETENTION_MS, writeSnapshot } from "./store.js";
 
 // The feed against embedded Postgres and a fake Blizzard. Every listing, id,
 // name and price here is made up. These tests carry the story's acceptance:
@@ -623,34 +623,30 @@ describe("item details", () => {
   });
 });
 
-describe("thinning", () => {
-  it("keeps every snapshot of the last day and the newest of each older UTC day", async () => {
-    const marketId = Number(
-      (await pg.db.execute(sql`INSERT INTO auctions.markets (region, ruleset, faction) VALUES ('us', 'normal', 'alliance')
-                               ON CONFLICT (region, ruleset, faction) DO UPDATE SET region = 'us' RETURNING id`)).rows[0]!.id,
-    );
-    // Whole UTC days in the past, so the expiry guard accepts them: "today" is
-    // yesterday, and the run happens at its noon.
-    const today = Math.floor(Date.now() / DAY) * DAY - DAY;
-    const at = (day: number, hour: number) => new Date(today + day * DAY + hour * 3_600_000);
-    const times = [
-      at(-3, 3),
-      at(-3, 15), // kept: newest of its day
-      at(-2, 1),
-      at(-2, 23), // kept: newest of its day
-      at(-1, 6), // older than a day and not the newest of its day
-      at(-1, 13), // kept: within the last day, and the newest of its day
-      at(0, 11), // kept
-    ];
-    for (const fetched of times) {
-      await pg.db.execute(sql`
-        INSERT INTO auctions.api_snapshots (market_id, fetched_at, expires_at)
-        VALUES (${marketId}, ${fetched}, ${new Date(fetched.getTime() + 29 * DAY)})`);
+describe("hourly retention", () => {
+  it("keeps older observations through a fresh run and purges only expired snapshots and their prices", async () => {
+    const marketId = await ensureMarket(pg.db, MARKET[0]!);
+    const now = Date.now();
+    const times = [30 * DAY, 28 * DAY + 3_600_000, 2 * DAY + 2 * 3_600_000, 2 * DAY + 3_600_000, 25 * 3_600_000]
+      .map((age) => new Date(now - age));
+    for (const fetchedAt of times) {
+      await writeSnapshot(pg.db, {
+        marketId, houseId: HOUSE, fetchedAt, auctionsModifiedAt: fetchedAt, commoditiesModifiedAt: fetchedAt,
+        auctionCount: 5, commodityCount: 0, skippedCount: 0, levels: [],
+        rows: [{ itemId: 900999, suffixId: 0, auctions: 5, quantity: 5, minUnitBuyout: 100, medianUnitBuyout: 100,
+          thirdUnitBuyout: 100, middleUnitBuyout: 100 }],
+      });
     }
-    expect(await thinSnapshots(pg.db, marketId, at(0, 12))).toBe(3);
-    expect(KEEP_ALL_MS).toBe(DAY);
-    expect((await snapshots()).map((x) => x.fetched.getTime())).toEqual(
-      [at(-3, 15), at(-2, 23), at(-1, 13), at(0, 11)].map((d) => d.getTime()),
-    );
+    state.lastModified = new Date(now - 60_000).toUTCString();
+    expect((await run()).outcomes[0]!.status).toBe("written");
+    expect(PRICE_RETENTION_MS).toBe(29 * DAY);
+    const kept = await snapshots();
+    expect(kept.slice(0, -1).map((s) => s.fetched.getTime())).toEqual(times.slice(1).map((t) => t.getTime()));
+    expect(kept).toHaveLength(times.length);
+    const prices = await pg.db.execute(sql`SELECT fetched_at FROM auctions.api_item_prices WHERE item_id = 900999 ORDER BY fetched_at`);
+    expect(prices.rows.map((r) => new Date(r.fetched_at as string).getTime())).toEqual(times.slice(1).map((t) => t.getTime()));
+    // Unchanged hours neither add an observation nor remove any live older ones.
+    expect((await run()).outcomes[0]!.status).toBe("unchanged");
+    expect(await snapshots()).toEqual(kept);
   });
 });

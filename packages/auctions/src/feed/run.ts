@@ -9,7 +9,6 @@ import {
   listedNeedingLookup,
   previousSnapshot,
   storeItems,
-  thinSnapshots,
   wantedNeedingLookup,
   writeSnapshot,
   type PreviousSnapshot,
@@ -26,7 +25,6 @@ import { Summarizer, type Summary } from "./summarize.js";
 //      stays in place, and the run exits non-zero.
 //   3. Summarise per item variant and write one snapshot in one transaction.
 //   4. Find its deals, in a transaction of their own (ADR-010).
-//   5. Thin old snapshots.
 // Then, once per run: look up item names and details, the items the site's
 // sections ask for before the listed ones, and purge expired API data.
 
@@ -345,13 +343,6 @@ export async function runFeed(opts: RunOptions): Promise<{ ok: boolean; outcomes
       outcomes.push({ market: market.slug, status: "failed", error: describe(error) });
       ok = false;
       continue;
-    }
-    try {
-      const thinned = await thinSnapshots(db, marketId);
-      if (thinned > 0) log("feed.thinned", { market: market.slug, snapshots: thinned });
-    } catch (error) {
-      log("feed.upkeep_failed", { market: market.slug, error: describe(error) });
-      ok = false;
     }
   }
 
